@@ -1,0 +1,73 @@
+name: Pixsel keyboard native linker audit
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/keyboard-linker.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linker-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: ghcr.io/darthcloud/idf-blueretro:v5.5.0_2024-12-02
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: project
+      - uses: actions/checkout@v4
+        with:
+          repository: darthcloud/BlueRetro
+          ref: e1a9831a875f5313a923160a1379a7ebbfaa2b11
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: upstream
+      - name: Prepare isolated linker audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -d project/lab33/keyboard-input.patch.gz.b64 | gzip -d > keyboard.patch
+          echo 'a3a1fc2f58c7afa2f49faa40a01305b0f54cdcfdd55bc04e9f958056f6b4edd8  keyboard.patch' | sha256sum -c
+          cd upstream
+          git apply --check ../keyboard.patch
+          git apply ../keyboard.patch
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("main/linker.lf")
+          s=p.read_text()
+          anchor="    sega_io (noflash)"
+          assert s.count(anchor)==1
+          p.write_text(s.replace(anchor,anchor+"\n    pixsel_xband (noflash)\n    pixsel_xband_staged (noflash)"))
+          p=Path("main/CMakeLists.txt")
+          with p.open("a") as f:
+              f.write("\n# Audit only: retain wire functions without invoking them.\n")
+              for n in ("px_prepare","px_finish","pw_init","pw_stage","pw_select","pw_edge","pw_end","pw_abort"):
+                  f.write('target_link_libraries(${COMPONENT_TARGET} "-u '+n+'")\n')
+          PY
+          git diff --exit-code -- main/wired/sega_io.c main/adapter/wired/genesis.c main/system/gpio.c
+          grep -F 'int pixsel_xband_accepts(unsigned p){(void)p;return 0;}' main/adapter/wired/pixsel_xband_input.c
+      - name: Compile and inspect actual linked ELF
+        shell: bash
+        working-directory: upstream
+        run: |
+          set -eo pipefail
+          . "$IDF_PATH/export.sh"
+          {
+            cp configs/hw1/genesis sdkconfig
+            echo 'PL35 linker audit hw1 genesis' > version.txt
+            PIXSEL_XBAND_INPUT_LAB=1 BR_HW=_hw1 BR_SYS=_genesis idf.py reconfigure build
+            python3 ../project/lab35/audit_elf.py build/BlueRetro_hw1_genesis.elf
+          } 2>&1 | tee linker-audit.log
+      - name: Preserve audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: keyboard-linker-audit-NOT-FOR-FLASHING
+          path: |
+            upstream/linker-audit.log
+            upstream/build/*.elf
+            upstream/build/*.map
+          if-no-files-found: warn
