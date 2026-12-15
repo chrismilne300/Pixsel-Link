@@ -1,0 +1,134 @@
+name: BlueRetro full firmware boot comparison
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/blueretro-boot.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, guarded]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: ghcr.io/darthcloud/idf-blueretro:v5.5.0_2024-12-02
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: project
+      - uses: actions/checkout@v4
+        with:
+          repository: darthcloud/BlueRetro
+          ref: e1a9831a875f5313a923160a1379a7ebbfaa2b11
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: upstream
+      - name: Apply audited guarded input only
+        if: matrix.variant == 'guarded'
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -d project/lab33/keyboard-input.patch.gz.b64 | gzip -d > keyboard.patch
+          echo 'a3a1fc2f58c7afa2f49faa40a01305b0f54cdcfdd55bc04e9f958056f6b4edd8  keyboard.patch' | sha256sum -c
+          cd upstream
+          git apply --check ../keyboard.patch
+          git apply ../keyboard.patch
+          git apply --check ../project/lab36/bounded-queue.patch
+          git apply ../project/lab36/bounded-queue.patch
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("main/linker.lf")
+          s=p.read_text()
+          anchor="    sega_io (noflash)"
+          assert s.count(anchor)==1
+          p.write_text(s.replace(anchor,anchor+"\n    pixsel_xband (noflash)\n    pixsel_xband_staged (noflash)"))
+          p=Path("main/CMakeLists.txt")
+          with p.open("a") as f:
+              for n in ("px_prepare","px_finish","pw_init","pw_stage","pw_select","pw_edge","pw_end","pw_abort"):
+                  f.write('target_link_libraries(${COMPONENT_TARGET} "-u '+n+'")\n')
+          PY
+          grep -F 'int pixsel_xband_accepts(unsigned p){(void)p;return 0;}' main/adapter/wired/pixsel_xband_input.c
+          git diff --exit-code -- main/main.c main/wired/sega_io.c main/adapter/wired/genesis.c main/system/gpio.c
+      - name: Build normal Genesis firmware and merge emulator image
+        shell: bash
+        working-directory: upstream
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -eo pipefail
+          . "$IDF_PATH/export.sh"
+          cp configs/hw1/genesis sdkconfig
+          printf 'PL40 %s hw1 genesis\n' "$VARIANT" > version.txt
+          if [ "$VARIANT" = guarded ]; then export PIXSEL_XBAND_INPUT_LAB=1; else unset PIXSEL_XBAND_INPUT_LAB; fi
+          export BR_HW=_hw1 BR_SYS=_genesis
+          idf.py reconfigure build 2>&1 | tee build.log
+          if [ "$VARIANT" = guarded ]; then python3 ../project/lab35/audit_elf.py build/BlueRetro_hw1_genesis.elf > linker.log; fi
+          idf.py merge-bin 2>&1 | tee merge.log
+          test -s build/merged-binary.bin
+          sha256sum build/merged-binary.bin build/BlueRetro_hw1_genesis.elf > image.sha256
+      - name: Preserve non-release image and build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-boot-${{ matrix.variant }}-NOT-FOR-FLASHING
+          path: |
+            upstream/*.log
+            upstream/image.sha256
+            upstream/build/merged-binary.bin
+            upstream/build/BlueRetro_hw1_genesis.elf
+          if-no-files-found: error
+  emulate:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, guarded]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ESP_EMU_DISABLE_AUTOUPDATES: '1'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: full-boot-${{ matrix.variant }}-NOT-FOR-FLASHING
+          path: firmware
+      - name: Verify image and emulator
+        shell: bash
+        working-directory: firmware
+        run: |
+          set -euo pipefail
+          sha256sum -c image.sha256
+          curl --fail --location --retry 2 --max-time 120 https://github.com/espressif/esp-emulator/releases/download/v1.5.0/esp-emu-1.5.0-x86_64-unknown-linux-gnu.tar.gz -o emulator.tar.gz
+          echo '6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9  emulator.tar.gz' | sha256sum -c
+          tar xzf emulator.tar.gz
+          ./esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu --version
+      - name: Observe normal firmware startup for bounded interval
+        shell: bash
+        working-directory: firmware
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 90 ./esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu --chip esp32 --firmware build/merged-binary.bin --elf build/BlueRetro_hw1_genesis.elf --net user,restrict=yes --timeout 15s </dev/null > uart.log 2>&1
+          rc=$?
+          set -e
+          echo "emulator_exit=$rc" | tee result.txt
+          tail -n 200 uart.log
+          grep -F '# Hardcoded system :' uart.log | tee -a result.txt
+          ! grep -Ei 'Guru Meditation|assert failed|abort\(\)|panic.ed' uart.log
+          case "$rc" in 0|124) ;; *) exit "$rc";; esac
+          echo 'Early wired-system identification observed; no claim of full Bluetooth or GPIO operation.' | tee -a result.txt
+      - name: Preserve startup observations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-boot-${{ matrix.variant }}-UART-evidence
+          path: |
+            firmware/uart.log
+            firmware/result.txt
+          if-no-files-found: warn
