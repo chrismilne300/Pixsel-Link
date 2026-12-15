@@ -1,0 +1,16 @@
+diff --git a/main/adapter/wired/pixsel_xband.c b/main/adapter/wired/pixsel_xband.c
+--- a/main/adapter/wired/pixsel_xband.c
++++ b/main/adapter/wired/pixsel_xband.c
+@@ -26,8 +26,10 @@
+ int px_disconnect(struct px_kb *k){uint32_t zero[PX_WORDS]={0};return px_submit(k,zero);}
+ static void next_target(struct px_kb *k){
+  if(!same(k->target,k->held))return;
+- for(;;){uint32_t t=LOAD(&k->tail),h=LOAD(&k->head);
+-  if(t!=h){struct px_snapshot *s=&k->queue[t%PX_RING];uint32_t serial=s->serial;uint32_t tmp[PX_WORDS];copy(tmp,s->keys);STORE(&k->tail,t+1);if(newer(serial,k->applied)){copy(k->target,tmp);k->target_serial=serial;return;}continue;}
++ /* At most one ring of stale snapshots per idle staging call, even if
++  * the producer refills freed slots concurrently. Defer remaining work. */
++ for(unsigned budget=PX_RING;;){uint32_t t=LOAD(&k->tail),h=LOAD(&k->head);
++  if(t!=h){if(!budget)return;--budget;struct px_snapshot *s=&k->queue[t%PX_RING];uint32_t serial=s->serial;uint32_t tmp[PX_WORDS];copy(tmp,s->keys);STORE(&k->tail,t+1);if(newer(serial,k->applied)){copy(k->target,tmp);k->target_serial=serial;return;}continue;}
+   uint32_t s=LOAD(&k->stamp);if(s&1)return;
+   uint32_t tmp[PX_WORDS];for(unsigned i=0;i<PX_WORDS;i++)tmp[i]=LOAD(&k->latest[i]);
+   if(s!=LOAD(&k->stamp)||t!=LOAD(&k->head))return;
