@@ -1,0 +1,65 @@
+name: Pixsel keyboard compile-only
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/keyboard-compile.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  input-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/darthcloud/idf-blueretro:v5.5.0_2024-12-02
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: project
+      - uses: actions/checkout@v4
+        with:
+          repository: darthcloud/BlueRetro
+          ref: e1a9831a875f5313a923160a1379a7ebbfaa2b11
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: upstream
+      - name: Verify and apply exact input-only patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -d project/lab33/keyboard-input.patch.gz.b64 | gzip -d > keyboard.patch
+          echo 'a3a1fc2f58c7afa2f49faa40a01305b0f54cdcfdd55bc04e9f958056f6b4edd8  keyboard.patch' | sha256sum -c
+          cd upstream
+          git apply --check ../keyboard.patch
+          git apply ../keyboard.patch
+          git diff --exit-code -- main/wired/sega_io.c main/adapter/wired/genesis.c main/system/gpio.c main/linker.lf
+          git status --short
+      - name: Compile input-only candidate (routing disabled)
+        shell: bash
+        working-directory: upstream
+        run: |
+          set -eo pipefail
+          . "$IDF_PATH/export.sh"
+          {
+            git rev-parse HEAD
+            idf.py --version
+            cp configs/hw1/genesis sdkconfig
+            echo 'PL33 input audit hw1 genesis' > version.txt
+            PIXSEL_XBAND_INPUT_LAB=1 BR_HW=_hw1 BR_SYS=_genesis idf.py reconfigure build
+            test -s build/BlueRetro_hw1_genesis.elf
+            find build -name '*pixsel_xband*.obj' | sort | tee pixsel-objects.txt
+            test "$(wc -l < pixsel-objects.txt)" -eq 3
+          } 2>&1 | tee input-build.log
+      - name: Collect audit outputs only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: keyboard-input-audit-NOT-FOR-FLASHING
+          path: |
+            upstream/input-build.log
+            upstream/pixsel-objects.txt
+            upstream/build/*.elf
+            upstream/build/*.map
+          if-no-files-found: warn
