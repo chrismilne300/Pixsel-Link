@@ -1,0 +1,96 @@
+name: Pixsel ESP32 GPIO register selftest
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/keyboard-gpio-runtime.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: ghcr.io/darthcloud/idf-blueretro:v5.5.0_2024-12-02
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: project
+      - name: Prepare isolated register diagnostic
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostic/main
+          cp project/lab43/gpio*.c project/lab43/gpio*.h diagnostic/main/
+          cat > diagnostic/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.16)
+          include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+          project(pixsel_runtime_selftest)
+          EOF
+          cat > diagnostic/main/CMakeLists.txt <<'EOF'
+          idf_component_register(SRCS "gpio_plan.c" "gpio_selftest.c" INCLUDE_DIRS ".")
+          EOF
+          cc -std=c11 -Wall -Wextra -Werror -O2 -DHOST_TEST diagnostic/main/*.c -o /tmp/selftest
+          /tmp/selftest | tee diagnostic/host.log
+      - name: Compile standalone ESP32 image
+        working-directory: diagnostic
+        shell: bash
+        run: |
+          set -eo pipefail
+          . "$IDF_PATH/export.sh"
+          idf.py set-target esp32 2>&1 | tee configure.log
+          idf.py build 2>&1 | tee build.log
+          idf.py merge-bin 2>&1 | tee merge.log
+          test -s build/merged-binary.bin
+          sha256sum build/merged-binary.bin build/pixsel_runtime_selftest.elf > image.sha256
+      - name: Upload emulator image and compiler evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-gpio-diagnostic-EMULATOR-ONLY
+          path: |
+            diagnostic/*.log
+            diagnostic/image.sha256
+            diagnostic/build/merged-binary.bin
+            diagnostic/build/pixsel_runtime_selftest.elf
+          if-no-files-found: error
+  emulate:
+    needs: build-diagnostic
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ESP_EMU_DISABLE_AUTOUPDATES: '1'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: isolated-gpio-diagnostic-EMULATOR-ONLY
+          path: diagnostic
+      - name: Verify image and pinned emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd diagnostic
+          sha256sum -c image.sha256
+          curl --fail --location --retry 2 --max-time 120 https://github.com/espressif/esp-emulator/releases/download/v1.5.0/esp-emu-1.5.0-x86_64-unknown-linux-gnu.tar.gz -o emulator.tar.gz
+          echo '6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9  emulator.tar.gz' | sha256sum -c
+          tar xzf emulator.tar.gz
+          ./esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu --version
+      - name: Boot target image and require all UART pass markers
+        shell: bash
+        working-directory: diagnostic
+        run: |
+          set -euo pipefail
+          timeout 180 ./esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu --chip esp32 --firmware build/merged-binary.bin --elf build/pixsel_runtime_selftest.elf --net user,restrict=yes --timeout 120s --exit-on 'PL43 GPIO REGISTER SELFTEST PASS' </dev/null 2>&1 | tee uart.log
+          grep -F "PL43 PASS port 1" uart.log
+          grep -F "PL43 PASS port 2" uart.log
+          ! grep -F "PL43 FAIL" uart.log
+          grep -F 'PL43 GPIO REGISTER SELFTEST PASS' uart.log
+          ! grep -Ei 'assert failed|abort\(\)|Guru Meditation' uart.log
+      - name: Preserve runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-gpio-UART-evidence
+          path: diagnostic/uart.log
+          if-no-files-found: warn
