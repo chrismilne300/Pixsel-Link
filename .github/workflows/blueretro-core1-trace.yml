@@ -1,0 +1,133 @@
+name: BlueRetro core1 startup trace
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/blueretro-core1-trace.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: ghcr.io/darthcloud/idf-blueretro:v5.5.0_2024-12-02
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: project
+      - uses: actions/checkout@v4
+        with:
+          repository: darthcloud/BlueRetro
+          ref: e1a9831a875f5313a923160a1379a7ebbfaa2b11
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: upstream
+      - name: Instrument upstream startup without bypassing core initialization
+        shell: bash
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("main/system/startup.c")
+          s=p.read_text()
+          s=s.replace('#include "esp_attr.h"', '#include "esp_attr.h"\n#include "esp_rom_sys.h"',1)
+          anchor='    init_app_cpu_baremetal();'
+          assert s.count(anchor)==1
+          p.write_text(s.replace(anchor,'    esp_rom_printf("PL42 CORE1 INIT ENTER\\n");\n'+anchor+'\n    esp_rom_printf("PL42 CORE1 INIT RETURN\\n");'))
+          p=Path("main/system/bare_metal_app_cpu.c")
+          s=p.read_text()
+          anchor='    while(!app_cpu_initial_start){}'
+          assert s.count(anchor)==1
+          p.write_text(s.replace(anchor,'    ets_printf("PL42 CORE1 WAIT ENTER\\n");\n'+anchor+'\n    ets_printf("PL42 CORE1 WAIT RETURN\\n");'))
+          PY
+          git diff --stat
+          git diff --exit-code -- main/main.c main/wired/sega_io.c main/adapter/wired/genesis.c main/system/gpio.c
+      - name: Build normal Genesis firmware and merge emulator image
+        shell: bash
+        working-directory: upstream
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -eo pipefail
+          . "$IDF_PATH/export.sh"
+          cp configs/hw1/genesis sdkconfig
+          printf 'PL42 %s hw1 genesis\n' "$VARIANT" > version.txt
+          unset PIXSEL_XBAND_INPUT_LAB
+          export BR_HW=_hw1 BR_SYS=_genesis
+          idf.py reconfigure build 2>&1 | tee build.log
+          idf.py merge-bin 2>&1 | tee merge.log
+          test -s build/merged-binary.bin
+          sha256sum build/merged-binary.bin build/BlueRetro_hw1_genesis.elf > image.sha256
+      - name: Preserve non-release image and build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core1-trace-${{ matrix.variant }}-NOT-FOR-FLASHING
+          path: |
+            upstream/*.log
+            upstream/image.sha256
+            upstream/build/merged-binary.bin
+            upstream/build/BlueRetro_hw1_genesis.elf
+          if-no-files-found: error
+  emulate:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ESP_EMU_DISABLE_AUTOUPDATES: '1'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: core1-trace-${{ matrix.variant }}-NOT-FOR-FLASHING
+          path: firmware
+      - name: Verify image and emulator
+        shell: bash
+        working-directory: firmware
+        run: |
+          set -euo pipefail
+          sha256sum -c image.sha256
+          curl --fail --location --retry 2 --max-time 120 https://github.com/espressif/esp-emulator/releases/download/v1.5.0/esp-emu-1.5.0-x86_64-unknown-linux-gnu.tar.gz -o emulator.tar.gz
+          echo '6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9  emulator.tar.gz' | sha256sum -c
+          tar xzf emulator.tar.gz
+          ./esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu --version
+      - name: Observe normal firmware startup for bounded interval
+        shell: bash
+        working-directory: firmware
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 90 ./esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu --chip esp32 --firmware build/merged-binary.bin --elf build/BlueRetro_hw1_genesis.elf --net user,restrict=yes --timeout 15s </dev/null > uart.log 2>&1
+          rc=$?
+          set -e
+          echo "emulator_exit=$rc" | tee result.txt
+          tail -n 200 uart.log
+          grep '^PL42 ' uart.log | tee -a result.txt || true
+          if grep -q '^PL42 CORE1 WAIT ENTER' uart.log && ! grep -q '^PL42 CORE1 WAIT RETURN' uart.log; then
+            echo 'OBSERVED: entered core1 handshake wait, no return marker' | tee -a result.txt
+          elif grep -q '^PL42 CORE1 INIT RETURN' uart.log; then
+            echo 'OBSERVED: core1 initialization returned' | tee -a result.txt
+          else
+            echo 'INCONCLUSIVE: missing expected trace' | tee -a result.txt
+          fi
+          echo 'Trace collection only; no boot, timing or hardware pass claim.' | tee -a result.txt
+      - name: Preserve startup observations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: core1-trace-${{ matrix.variant }}-UART-evidence
+          path: |
+            firmware/uart.log
+            firmware/result.txt
+          if-no-files-found: warn
