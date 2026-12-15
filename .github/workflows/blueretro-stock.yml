@@ -1,0 +1,51 @@
+name: BlueRetro stock compile audit
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/blueretro-stock.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  stock-hw1-genesis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/darthcloud/idf-blueretro:v5.5.0_2024-12-02
+    steps:
+      - name: Checkout pinned original BlueRetro source
+        uses: actions/checkout@v4
+        with:
+          repository: darthcloud/BlueRetro
+          ref: e1a9831a875f5313a923160a1379a7ebbfaa2b11
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: upstream
+      - name: Compile original firmware (no keyboard patch, no flash)
+        shell: bash
+        working-directory: upstream
+        run: |
+          set -eo pipefail
+          . "$IDF_PATH/export.sh"
+          {
+            git rev-parse HEAD
+            git submodule status --recursive
+            idf.py --version
+            xtensa-esp32-elf-gcc --version
+            git describe --always --tags --dirty | sed 's/$/ hw1 genesis/' | cut -c -31 > version.txt
+            cp configs/hw1/genesis sdkconfig
+            BR_HW=_hw1 BR_SYS=_genesis idf.py reconfigure build
+            test -s build/BlueRetro_hw1_genesis.elf
+          } 2>&1 | tee stock-build.log
+      - name: Collect audit logs and linker outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stock-compile-audit-NOT-FOR-FLASHING
+          path: |
+            upstream/stock-build.log
+            upstream/build/*.elf
+            upstream/build/*.map
+            upstream/build/log/*
+          if-no-files-found: warn
