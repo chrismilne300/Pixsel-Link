@@ -15,7 +15,10 @@ int pg_ident_idle(struct pg *g,int th,int tr,enum pg_owner own){
  if(g->active||th!=1||tr!=1||own!=PG_ADAPTER)return fail(g);
  pg_idle(g,th,tr);
  if(g->fault)return 0;
- if(!g->io.drive(g->io.ctx,3)||!g->io.ack(g->io.ctx,1))return fail(g);return 1;
+ if(!g->io.drive(g->io.ctx,3)||!g->io.ack(g->io.ctx,1)) {
+  return fail(g);
+ }
+ return 1;
 }
 /* Only call while idle; ownership must be supplied by independent hardware. */
 int pg_ident_idle_tick(struct pg *g,int th,int tr,enum pg_owner own){
