@@ -1,0 +1,111 @@
+name: Pixsel keyboard GPIO integration selftest
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/keyboard-integrated-runtime.yml', 'lab48/**', 'lab46/**', 'lab43/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: ghcr.io/darthcloud/idf-blueretro:v5.5.0_2024-12-02
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: project
+      - uses: actions/checkout@v4
+        with:
+          repository: darthcloud/BlueRetro
+          ref: e1a9831a875f5313a923160a1379a7ebbfaa2b11
+          persist-credentials: false
+          path: upstream
+      - name: Assemble isolated diagnostic from audited sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          base64 -d project/lab33/keyboard-input.patch.gz.b64 | gzip -d > keyboard.patch
+          echo 'a3a1fc2f58c7afa2f49faa40a01305b0f54cdcfdd55bc04e9f958056f6b4edd8  keyboard.patch' | sha256sum -c
+          git -C upstream apply --check ../keyboard.patch
+          git -C upstream apply ../keyboard.patch
+          git -C upstream apply --check ../project/lab36/bounded-queue.patch
+          git -C upstream apply ../project/lab36/bounded-queue.patch
+          mkdir -p diagnostic/main
+          cp upstream/main/adapter/wired/pixsel_xband{.c,.h,_staged.c,_staged.h} diagnostic/main/
+          cp project/lab46/pixsel_xband_guard.{c,h} diagnostic/main/
+          cp project/lab43/gpio_plan.{c,h} diagnostic/main/
+          cp project/lab48/integrated_selftest.c diagnostic/main/
+          cat > diagnostic/CMakeLists.txt <<'EOF'
+          cmake_minimum_required(VERSION 3.16)
+          include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+          project(pixsel_runtime_selftest)
+          EOF
+          cat > diagnostic/main/CMakeLists.txt <<'EOF'
+          idf_component_register(SRCS "pixsel_xband.c" "pixsel_xband_staged.c" "pixsel_xband_guard.c" "gpio_plan.c" "integrated_selftest.c" INCLUDE_DIRS ".")
+          EOF
+          cc -std=c11 -Wall -Wextra -Werror -O2 -DHOST_TEST diagnostic/main/*.c -o /tmp/selftest
+          /tmp/selftest | tee diagnostic/host.log
+      - name: Compile standalone ESP32 image
+        working-directory: diagnostic
+        shell: bash
+        run: |
+          set -eo pipefail
+          . "$IDF_PATH/export.sh"
+          idf.py set-target esp32 2>&1 | tee configure.log
+          idf.py build 2>&1 | tee build.log
+          idf.py merge-bin 2>&1 | tee merge.log
+          test -s build/merged-binary.bin
+          sha256sum build/merged-binary.bin build/pixsel_runtime_selftest.elf > image.sha256
+      - name: Upload emulator image and compiler evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: isolated-integrated-diagnostic-NOT-BLUERETRO
+          path: |
+            diagnostic/*.log
+            diagnostic/image.sha256
+            diagnostic/build/merged-binary.bin
+            diagnostic/build/pixsel_runtime_selftest.elf
+          if-no-files-found: error
+  emulate:
+    needs: build-diagnostic
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ESP_EMU_DISABLE_AUTOUPDATES: '1'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: isolated-integrated-diagnostic-NOT-BLUERETRO
+          path: diagnostic
+      - name: Verify image and pinned emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd diagnostic
+          sha256sum -c image.sha256
+          curl --fail --location --retry 2 --max-time 120 https://github.com/espressif/esp-emulator/releases/download/v1.5.0/esp-emu-1.5.0-x86_64-unknown-linux-gnu.tar.gz -o emulator.tar.gz
+          echo '6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9  emulator.tar.gz' | sha256sum -c
+          tar xzf emulator.tar.gz
+          ./esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu --version
+      - name: Boot target image and require all UART pass markers
+        shell: bash
+        working-directory: diagnostic
+        run: |
+          set -euo pipefail
+          timeout 180 ./esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu --chip esp32 --firmware build/merged-binary.bin --elf build/pixsel_runtime_selftest.elf --net user,restrict=yes --timeout 120s --exit-on 'PL48 INTEGRATED SELFTEST PASS' </dev/null 2>&1 | tee uart.log
+          grep -F "PL48 PASS port 1" uart.log
+          grep -F "PL48 PASS port 2" uart.log
+          ! grep -F "PL48 FAIL" uart.log
+          grep -F 'PL48 INTEGRATED SELFTEST PASS' uart.log
+          ! grep -Ei 'assert failed|abort\(\)|Guru Meditation' uart.log
+      - name: Preserve runtime evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-integrated-UART-evidence
+          path: diagnostic/uart.log
+          if-no-files-found: warn
