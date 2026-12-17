@@ -2,7 +2,7 @@ name: Pixsel keyboard callback failure selftest
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/keyboard-callback-runtime.yml']
+    paths: ['.github/workflows/keyboard-callback-runtime.yml', 'lab46/**']
   workflow_dispatch:
 permissions:
   contents: read
