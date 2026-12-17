@@ -1,0 +1,3 @@
+# Lab49 — independent pin audit
+
+Verified Lab47 run 50020768461: all 17 UART PASS groups, artifact 17098784642. Lab48 run 50021521920: both ports passed identification/read/16 rejected operations and retry each, artifact 17101116607. Lab49 removes circular expected-pin calculation by using independent fixed upstream pin mapping, checks unrelated latch and enable bits across both banks after each successful nibble and release, corrects failure marker. Workflow commit 0b9fb44e18cb05860bea910580a3873d1c323bb7 pending. Synthetic ownership only; no electrical, timing, production integration or full startup pass.
