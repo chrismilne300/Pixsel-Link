@@ -1,0 +1,3 @@
+# Lab46 — callback failure propagation
+
+Guard drive/ack callbacks now return success; rejected operations abort and release without committing the staged packet. Prior 15 groups retained, plus rejection at each of eight read phases for each callback and both idle rejection cases. Workflow keyboard-callback-runtime.yml commit a0124ea5c0e91e30a6f32201c5f7e6c1e7e6bdd8 submitted; results pending. This is a mock callback regression, not actual GPIO integration. Release callback still assumes successful release; external buffer ownership and timing unresolved. No production driver changed. Lab45 entry audit still compiling at start of this checkpoint.
