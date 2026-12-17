@@ -1,0 +1,3 @@
+# Lab53 — secondary core ROM entry comparison
+
+Prior stock trace reached core1 handshake with phase 0 and correct DPORT entry address, while ordinary SDK SMP control passed. Compare unchanged traced stock against variant replacing only direct DPORT entry address write with ets_set_appcpu_boot_addr ROM API. Same pinned upstream, SDK, emulator and timeout. API availability and signature must be established by build; no assumption of success. No bypass of handshake, no keyboard driver change, no production flash. Workflow 61e069b2330e03354b5d5a1f03aba0ea8ae19baf pending. Lab51 build passed, runtime queued; Lab52 compiling at start.
