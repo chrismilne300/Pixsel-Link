@@ -1,0 +1,153 @@
+name: BlueRetro Lab56 reset order comparison
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/blueretro-core1-reset-order.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, clock-first]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    container:
+      image: ghcr.io/darthcloud/idf-blueretro:v5.5.0_2024-12-02
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: project
+      - uses: actions/checkout@v4
+        with:
+          repository: darthcloud/BlueRetro
+          ref: e1a9831a875f5313a923160a1379a7ebbfaa2b11
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+          path: upstream
+      - name: Instrument upstream startup without bypassing core initialization
+        env:
+          VARIANT: ${{ matrix.variant }}
+        shell: bash
+        working-directory: upstream
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("main/system/bare_metal_app_cpu.c")
+          s=p.read_text()
+          def one(a,b):
+              global s
+              assert s.count(a)==1, a
+              s=s.replace(a,b,1)
+          one("static volatile uint8_t app_cpu_initial_start;", "static volatile uint8_t app_cpu_initial_start;\nstatic volatile uint32_t pl44_phase;\n#define PL56_PHASE(n) do { pl44_phase=(n); __asm__ volatile(\"memw\" ::: \"memory\"); } while (0)")
+          one("static void IRAM_ATTR app_cpu_init()\n{", "static void IRAM_ATTR app_cpu_init()\n{\n    PL56_PHASE(1);")
+          one("    esp_cpu_intr_set_ivt_addr(&_vector_table);", "    esp_cpu_intr_set_ivt_addr(&_vector_table);\n    PL56_PHASE(2);")
+          one("    cpu_init_hwloop();", "    cpu_init_hwloop();\n    PL56_PHASE(3);")
+          one("    uartAttach();", "    uartAttach();\n    PL56_PHASE(4);")
+          one("    ets_install_uart_printf();", "    ets_install_uart_printf();\n    PL56_PHASE(5);")
+          one("    uart_tx_switch(CONFIG_ESP_CONSOLE_UART_NUM);", "    uart_tx_switch(CONFIG_ESP_CONSOLE_UART_NUM);\n    PL56_PHASE(6);")
+          one("    app_cpu_initial_start = 0;", "    app_cpu_initial_start = 0;\n    PL56_PHASE(0);")
+          one("    while(!app_cpu_initial_start){}", r"""    ets_printf("PL56 WAIT ENTER registers A=%08x B=%08x C=%08x D=%08x\n", (unsigned)DPORT_READ_PERI_REG(DPORT_APPCPU_CTRL_A_REG), (unsigned)DPORT_READ_PERI_REG(DPORT_APPCPU_CTRL_B_REG), (unsigned)DPORT_READ_PERI_REG(DPORT_APPCPU_CTRL_C_REG), (unsigned)DPORT_READ_PERI_REG(DPORT_APPCPU_CTRL_D_REG));
+              uint32_t last=pl44_phase;
+              ets_printf("PL56 PHASE %u\n", (unsigned)last);
+              while(!app_cpu_initial_start) {
+                  uint32_t now=pl44_phase;
+                  if(now!=last) {
+                      last=now;
+                      ets_printf("PL56 PHASE %u\n", (unsigned)last);
+                  }
+              }
+              ets_printf("PL56 HANDSHAKE RETURN phase=%u\n", (unsigned)pl44_phase);""")
+          import os
+          if os.environ["VARIANT"]=="clock-first":
+              one("    // Reset the CPU\n    DPORT_REG_SET_BIT(DPORT_APPCPU_CTRL_A_REG, DPORT_APPCPU_RESETTING);\n    DPORT_REG_CLR_BIT(DPORT_APPCPU_CTRL_A_REG, DPORT_APPCPU_RESETTING);\n\n    // Load the entry vector\n    DPORT_WRITE_PERI_REG(DPORT_APPCPU_CTRL_D_REG, ((uint32_t)&app_cpu_init));\n\n    // And turn the clock on\n    DPORT_SET_PERI_REG_MASK(DPORT_APPCPU_CTRL_B_REG, DPORT_APPCPU_CLKGATE_EN);", "    DPORT_WRITE_PERI_REG(DPORT_APPCPU_CTRL_D_REG, ((uint32_t)&app_cpu_init));\n    DPORT_SET_PERI_REG_MASK(DPORT_APPCPU_CTRL_B_REG, DPORT_APPCPU_CLKGATE_EN);\n    DPORT_REG_SET_BIT(DPORT_APPCPU_CTRL_A_REG, DPORT_APPCPU_RESETTING);\n    DPORT_REG_CLR_BIT(DPORT_APPCPU_CTRL_A_REG, DPORT_APPCPU_RESETTING);")
+          p.write_text(s)
+          PY
+          git diff --stat
+          git diff --exit-code -- main/main.c main/wired/sega_io.c main/adapter/wired/genesis.c main/system/gpio.c
+      - name: Build normal Genesis firmware and merge emulator image
+        shell: bash
+        working-directory: upstream
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -eo pipefail
+          . "$IDF_PATH/export.sh"
+          cp configs/hw1/genesis sdkconfig
+          printf 'PL56 %s hw1 genesis\n' "$VARIANT" > version.txt
+          unset PIXSEL_XBAND_INPUT_LAB
+          export BR_HW=_hw1 BR_SYS=_genesis
+          idf.py reconfigure build 2>&1 | tee build.log
+          idf.py merge-bin 2>&1 | tee merge.log
+          test -s build/merged-binary.bin
+          sha256sum build/merged-binary.bin build/BlueRetro_hw1_genesis.elf > image.sha256
+      - name: Preserve non-release image and build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab56-core1-reset-order-${{ matrix.variant }}-NOT-FOR-FLASHING
+          path: |
+            upstream/*.log
+            upstream/image.sha256
+            upstream/build/merged-binary.bin
+            upstream/build/BlueRetro_hw1_genesis.elf
+          if-no-files-found: error
+  emulate:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [stock, clock-first]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ESP_EMU_DISABLE_AUTOUPDATES: '1'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lab56-core1-reset-order-${{ matrix.variant }}-NOT-FOR-FLASHING
+          path: firmware
+      - name: Verify image and emulator
+        shell: bash
+        working-directory: firmware
+        run: |
+          set -euo pipefail
+          sha256sum -c image.sha256
+          curl --fail --location --retry 2 --max-time 120 https://github.com/espressif/esp-emulator/releases/download/v1.5.0/esp-emu-1.5.0-x86_64-unknown-linux-gnu.tar.gz -o emulator.tar.gz
+          echo '6913e0dca08023ed0e298499a05ef05518feecfca8c6812ca93ebd9fe5adb9c9  emulator.tar.gz' | sha256sum -c
+          tar xzf emulator.tar.gz
+          ./esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu --version
+      - name: Observe normal firmware startup for bounded interval
+        shell: bash
+        working-directory: firmware
+        run: |
+          set -euo pipefail
+          set +e
+          timeout 90 ./esp-emu-1.5.0-x86_64-unknown-linux-gnu/esp-emu --chip esp32 --firmware build/merged-binary.bin --elf build/BlueRetro_hw1_genesis.elf --net user,restrict=yes --timeout 15s </dev/null > uart.log 2>&1
+          rc=$?
+          set -e
+          echo "emulator_exit=$rc" | tee result.txt
+          tail -n 200 uart.log
+          grep '^PL56 ' uart.log | tee -a result.txt || true
+          if grep -q '^PL56 WAIT ENTER' uart.log && ! grep -q '^PL56 HANDSHAKE RETURN' uart.log; then
+            echo 'OBSERVED: entered core1 handshake wait, no acknowledgement; inspect last PHASE' | tee -a result.txt
+          elif grep -q '^PL56 HANDSHAKE RETURN' uart.log; then
+            echo 'OBSERVED: core1 initial-start acknowledgement observed' | tee -a result.txt
+          else
+            echo 'INCONCLUSIVE: missing expected trace' | tee -a result.txt
+          fi
+          echo 'Trace collection only; no boot, timing or hardware pass claim.' | tee -a result.txt
+      - name: Preserve startup observations
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab56-core1-reset-order-${{ matrix.variant }}-UART-evidence
+          path: |
+            firmware/uart.log
+            firmware/result.txt
+          if-no-files-found: warn
