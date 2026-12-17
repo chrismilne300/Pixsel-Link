@@ -1,0 +1,3 @@
+# Lab47 — entry evidence and strict build repair
+
+Lab45 run 50017989119 completed. ELF app_cpu_init 0x40082dbc matches DPORT D readback; phase word 0x3ffc9e7c, acknowledgement 0x3ffc9e80. Phase zero persisted until timeout. Correct entry address does not establish execution. Lab46 run 50018719544 failed host compilation with -Werror=misleading-indentation at guard.c line 18; target build and emulator skipped. Fixed braces/return formatting in commit 3755ba3961c85a0fcd58679ac14984a19bc7719c without weakening warnings. Workflow commit d91fab3bc53ccba123403944f4132ac08d8fd5c4 adds lab46 source trigger and starts regression. Pending. No hardware or production change.
