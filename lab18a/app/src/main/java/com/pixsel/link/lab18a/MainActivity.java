@@ -21,6 +21,7 @@ public final class MainActivity extends Activity {
     private BluetoothHidDevice hid;
     private BluetoothDevice target, connected;
     private boolean registered, opening, registering, closed, receiverActive;
+    private boolean reportMode=true;
     private TextView status, logView;
     private EditText address;
     private ScrollView logScroll;
@@ -72,6 +73,7 @@ public final class MainActivity extends Activity {
         BluetoothManager m=getSystemService(BluetoothManager.class);adapter=m==null?null:m.getAdapter();
         if(adapter==null){setStatus("Bluetooth unavailable");return;}
         if(!adapter.isEnabled()){startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE),ENABLE);return;}
+        if(!address.getText().toString().trim().isEmpty()&&!selectTarget())return;
         snapshot("before registration");
         if(registered||registering||opening){line("Already registered or pending.");return;}
         if(hid!=null){register();return;}
@@ -91,10 +93,10 @@ public final class MainActivity extends Activity {
     private String who(BluetoothDevice d){return d==null?"none":d.equals(target)?"selected host":"other host (redacted)";}
     private final BluetoothHidDevice.Callback callbacks=new BluetoothHidDevice.Callback(){
         @Override public void onAppStatusChanged(BluetoothDevice plugged,boolean ok){registering=false;registered=ok;if(!ok)connected=null;setStatus("onAppStatusChanged registered="+ok+" plugged="+who(plugged));snapshot("after registration callback");}
-        @Override public void onConnectionStateChanged(BluetoothDevice d,int st){line("onConnectionStateChanged "+who(d)+" state="+stateName(st));if(st==BluetoothProfile.STATE_CONNECTED){if(d.equals(target)){connected=d;status.setText("Selected host connected");}else{line("Rejecting unselected host; no report sent.");if(hid!=null)line("disconnect return="+hid.disconnect(d));}}else if(d.equals(connected)&&st==BluetoothProfile.STATE_DISCONNECTED){connected=null;status.setText("Selected host disconnected");}}
-        @Override public void onGetReport(BluetoothDevice d,byte type,byte id,int len){line("onGetReport "+who(d)+" type="+(type&255)+" id="+(id&255)+" size="+len);if(hid!=null){if(d.equals(target)&&type==BluetoothHidDevice.REPORT_TYPE_INPUT&&id==1)line("replyReport neutral="+hid.replyReport(d,type,id,NEUTRAL.clone()));else line("reportError="+hid.reportError(d,BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ));}}
+        @Override public void onConnectionStateChanged(BluetoothDevice d,int st){line("onConnectionStateChanged "+who(d)+" state="+stateName(st));if(st==BluetoothProfile.STATE_CONNECTED){if(d.equals(target)){connected=d;reportMode=true;status.setText("Selected host connected");}else{line("Rejecting unselected host; no report sent.");if(hid!=null)line("disconnect return="+hid.disconnect(d));}}else if(d.equals(connected)&&st==BluetoothProfile.STATE_DISCONNECTED){connected=null;status.setText("Selected host disconnected");}}
+        @Override public void onGetReport(BluetoothDevice d,byte type,byte id,int len){line("onGetReport "+who(d)+" type="+(type&255)+" id="+(id&255)+" size="+len);if(hid!=null){if(d.equals(target)&&reportMode&&type==BluetoothHidDevice.REPORT_TYPE_INPUT&&id==1)line("replyReport neutral="+hid.replyReport(d,type,id,NEUTRAL.clone()));else line("reportError="+hid.reportError(d,BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ));}}
         @Override public void onSetReport(BluetoothDevice d,byte type,byte id,byte[] data){line("onSetReport "+who(d)+" type="+(type&255)+" id="+(id&255)+" length="+(data==null?0:data.length));if(hid!=null)hid.reportError(d,BluetoothHidDevice.ERROR_RSP_UNSUPPORTED_REQ);}
-        @Override public void onSetProtocol(BluetoothDevice d,byte protocol){line("onSetProtocol "+who(d)+" protocol="+(protocol&255));}
+        @Override public void onSetProtocol(BluetoothDevice d,byte protocol){line("onSetProtocol "+who(d)+" protocol="+(protocol&255));if(d.equals(target))reportMode=protocol==BluetoothHidDevice.PROTOCOL_REPORT_MODE;}
         @Override public void onInterruptData(BluetoothDevice d,byte id,byte[] data){line("onInterruptData "+who(d)+" id="+(id&255)+" length="+(data==null?0:data.length));}
         @Override public void onVirtualCableUnplug(BluetoothDevice d){line("onVirtualCableUnplug "+who(d));if(d.equals(connected))connected=null;}
     };
@@ -104,7 +106,7 @@ public final class MainActivity extends Activity {
     private void discoverable(){if(!registered){line("Wait for registered=true before starting.");return;}if(!selectTarget())return;line("Host-initiated trial: requesting discoverability for 120s.");startActivityForResult(new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION,120),DISCOVERABLE);}
     private void connect(){if(!registered||hid==null){line("Wait for registered=true before connecting.");return;}if(!selectTarget())return;snapshot("before app-initiated connect");if(adapter.isDiscovering()){line("Local inquiry in progress. Not connecting; wait for discovery to finish.");return;}line("hid.connect return="+hid.connect(target)+"; not proof of connection");handler.postDelayed(()->snapshot("20s after connect"),20000);}
     private void snapshot(String marker){line(marker);if(!adapterReady())return;line("scanMode="+adapter.getScanMode()+" (20=none,21=connectable,23=discoverable); local inquiry="+adapter.isDiscovering()+"; registered="+registered);if(target!=null){line("Selected host bond="+target.getBondState()+" (10=none,11=bonding,12=bonded); type="+target.getType());if(hid!=null)line("HID profile state="+stateName(hid.getConnectionState(target)));}}
-    private void neutral(){if(!registered||hid==null||connected==null||!connected.equals(target)||hid.getConnectionState(target)!=BluetoothProfile.STATE_CONNECTED){line("Neutral report blocked: selected host not connected.");return;}line("sendReport id=1 neutral 00020002 return="+hid.sendReport(target,1,NEUTRAL.clone()));}
+    private void neutral(){if(!reportMode){line("Neutral report blocked: host requested boot mode.");return;}if(!registered||hid==null||connected==null||!connected.equals(target)||hid.getConnectionState(target)!=BluetoothProfile.STATE_CONNECTED){line("Neutral report blocked: selected host not connected.");return;}line("sendReport id=1 neutral 00020002 return="+hid.sendReport(target,1,NEUTRAL.clone()));}
     private void stop(){if(hid!=null){if(connected!=null)line("disconnect return="+hid.disconnect(connected));line("unregisterApp return="+hid.unregisterApp());}connected=null;setStatus("HID stop requested (no bonds removed)");}
     private void copyLog(){android.content.ClipboardManager c=getSystemService(android.content.ClipboardManager.class);c.setPrimaryClip(ClipData.newPlainText("Lab18A",log.toString()));Toast.makeText(this,"Diagnostic log copied",Toast.LENGTH_SHORT).show();}
     private final BroadcastReceiver events=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){String a=i.getAction();if(a==null)return;
