@@ -1,0 +1,31 @@
+name: Pixsel Link Lab18A diagnostic APK
+on:
+  push:
+    branches: [dev/lab18a-android-diagnostic]
+    paths: ['lab18a/**', '.github/workflows/lab18a-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install official Android SDK components
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Build and verify APK
+        run: |
+          cd lab18a
+          bash build-apk.sh
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs build-offline/Pixsel_Link_Lab18A_Diagnostic.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging build-offline/Pixsel_Link_Lab18A_Diagnostic.apk
+          sha256sum build-offline/Pixsel_Link_Lab18A_Diagnostic.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pixsel_Link_Lab18A_Diagnostic
+          path: lab18a/build-offline/Pixsel_Link_Lab18A_Diagnostic.apk
+          retention-days: 30
