@@ -1,0 +1,27 @@
+{
+  "archive_sha256": "9de76ab26afa96c3c9e7ded6d8f1a3d0a04e823dab52598cd09d85e15a3e0d46",
+  "archive_crc": "pass",
+  "images": {
+    "BlueRetro_hw1_genesis.bin": {
+      "bytes": 596672,
+      "sha256": "d38f86da8033acd658c6d5fd42a672eacbb89120ebd9df959f8fc4d918f8062f",
+      "segments": 7,
+      "image_checksum": "pass",
+      "appended_hash": "pass",
+      "version": "v25.04 hw1 genesis",
+      "project": "BlueRetro_hw1_genesis",
+      "idf": "v5.5-dev-698-g030c9957db"
+    },
+    "BlueRetro_hw1_universal.bin": {
+      "bytes": 603728,
+      "sha256": "dc37567a363cfda2a67ea6260bc9d0d457695f9ca8b7c2db27278b0386a7bea2",
+      "segments": 7,
+      "image_checksum": "pass",
+      "appended_hash": "pass",
+      "version": "v25.04 hw1 universal",
+      "project": "BlueRetro_hw1_universal",
+      "idf": "v5.5-dev-698-g030c9957db"
+    }
+  },
+  "disposition": "older reference only; not an exact backup or flash authorization"
+}
