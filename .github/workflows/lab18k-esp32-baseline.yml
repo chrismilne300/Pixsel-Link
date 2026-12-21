@@ -1,0 +1,74 @@
+name: Lab18K BlueRetro HW1 Genesis build qualification (no flash)
+on:
+  push:
+    branches: [dev/lab18k-hw1-baseline]
+    paths: ['.github/workflows/lab18k-esp32-baseline.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/darthcloud/idf-blueretro:v5.5.0_2024-12-02
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [upstream, patched-disabled, patched-observer]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: darthcloud/BlueRetro
+          ref: ddfc31be1fa14a53bfea5b0afd38305c12d5724d
+          path: upstream
+          submodules: recursive
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify exact source and prepare isolated variant
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C upstream rev-parse HEAD)" = ddfc31be1fa14a53bfea5b0afd38305c12d5724d
+          python3 lab18j/verify_apply.py upstream
+          if [[ "${{ matrix.variant }}" != upstream ]]; then
+            git -C upstream apply "$GITHUB_WORKSPACE/lab18j/0001-pixsel-passive-observer.patch"
+            BLUERETRO_TREE="$GITHUB_WORKSPACE/upstream" python3 lab18j/test_observer.py
+          fi
+          cd upstream
+          cp configs/hw1/genesis sdkconfig
+          if [[ "${{ matrix.variant }}" == patched-observer ]]; then
+            printf '\nCONFIG_BLUERETRO_PIXSEL_OBSERVER=y\n' >> sdkconfig
+          fi
+          # Preserve the upstream version declaration procedure.
+          echo "$(git describe --always --tags --dirty) hw1 genesis" | cut -c -31 > version.txt
+      - name: Compile only, with upstream build container
+        shell: bash
+        run: |
+          set -eo pipefail
+          . "$IDF_PATH/export.sh"
+          cd upstream
+          mkdir -p ../evidence
+          { idf.py --version; git rev-parse HEAD; git submodule status --recursive; cat version.txt; } | tee ../evidence/provenance.txt
+          export BR_HW=_hw1 BR_SYS=_genesis
+          idf.py build 2>&1 | tee ../evidence/build.log
+          idf.py size | tee ../evidence/size.txt
+          cp sdkconfig ../evidence/
+          cp build/flash_args ../evidence/
+          cp build/project_description.json ../evidence/
+          sha256sum build/BlueRetro_hw1_genesis.bin build/bootloader/bootloader.bin build/partition_table/partition-table.bin | tee ../evidence/hashes.txt
+          wc -c build/BlueRetro_hw1_genesis.bin | tee ../evidence/app-bytes.txt
+          test "$(wc -c < build/BlueRetro_hw1_genesis.bin)" -le 1048576
+          if [[ "${{ matrix.variant }}" == patched-observer ]]; then
+            grep -q '^CONFIG_BLUERETRO_PIXSEL_OBSERVER=y$' sdkconfig
+            grep -q 'pixsel_observe_h4' build/BlueRetro_hw1_genesis.map
+          else
+            if grep -q '^CONFIG_BLUERETRO_PIXSEL_OBSERVER=y$' sdkconfig; then exit 1; fi
+            if grep -q 'pixsel_observe_h4' build/BlueRetro_hw1_genesis.map; then exit 1; fi
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Lab18K-${{ matrix.variant }}-build-evidence-NOT-FIRMWARE
+          path: evidence/
+          if-no-files-found: warn
