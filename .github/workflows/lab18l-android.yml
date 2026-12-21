@@ -1,0 +1,36 @@
+name: Pixsel Link Lab18L diagnostic APK
+on:
+  push:
+    branches: [dev/lab18l-joint-registration]
+    paths: ['lab18l/**', '.github/workflows/lab18l-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check official Android SDK components
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+      - name: Verify diagnostic scope
+        run: python3 lab18l/tools/verify_scope.py
+      - name: Build and verify APK
+        run: |
+          cd lab18l
+          bash build-apk.sh
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs build-offline/Pixsel_Link_Lab18L_Diagnostic.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging build-offline/Pixsel_Link_Lab18L_Diagnostic.apk
+          sha256sum build-offline/Pixsel_Link_Lab18L_Diagnostic.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pixsel_Link_Lab18L_Diagnostic
+          path: lab18l/build-offline/Pixsel_Link_Lab18L_Diagnostic.apk
+          retention-days: 30
