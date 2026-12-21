@@ -1,0 +1,125 @@
+diff --git a/main/CMakeLists.txt b/main/CMakeLists.txt
+index 9133784..56a4003 100644
+--- a/main/CMakeLists.txt
++++ b/main/CMakeLists.txt
+@@ -88,6 +88,10 @@ set(srcs
+     "zephyr/atomic.S"
+ )
+ 
++if(CONFIG_BLUERETRO_PIXSEL_OBSERVER)
++    list(APPEND srcs "bluetooth/pixsel_observer.c")
++endif()
++
+ if(CONFIG_BLUERETRO_WS_CMDS)
+     list(APPEND srcs
+         "tests/ws_srv.c"
+diff --git a/main/Kconfig.projbuild b/main/Kconfig.projbuild
+index bb8d581..84f7091 100644
+--- a/main/Kconfig.projbuild
++++ b/main/Kconfig.projbuild
+@@ -1,5 +1,13 @@
+ menu "BlueRetro"
+ 
++    config BLUERETRO_PIXSEL_OBSERVER
++        bool "Experimental passive Pixsel Link advertisement observation"
++        default n
++        help
++            Observe private Pixsel diagnostic advertisements once per boot.
++            Does not change pairing, scanning, controller discovery or input.
++            Keep disabled for normal firmware builds.
++
+     config BLUERETRO_HW2
+         bool "Enable support for HW2 features"
+         default y
+diff --git a/main/bluetooth/host.c b/main/bluetooth/host.c
+index 89b6992..43fd6a3 100644
+--- a/main/bluetooth/host.c
++++ b/main/bluetooth/host.c
+@@ -380,7 +380,19 @@ static void bt_host_tx_pkt_ready(void) {
+  * @brief: BT controller callback function, to transfer data packet to upper
+  *         controller is ready to receive command
+  */
++#ifdef CONFIG_BLUERETRO_PIXSEL_OBSERVER
++#include "pixsel_observer.h"
++#endif
++
+ static int bt_host_rx_pkt(uint8_t *data, uint16_t len) {
++#ifdef CONFIG_BLUERETRO_PIXSEL_OBSERVER
++    /* Optional observation only; do not consume, alter or connect to any packet. */
++    static uint8_t pixsel_seen;
++    uint8_t pixsel_new = pixsel_observe_h4(data, len) & ~pixsel_seen;
++    pixsel_seen |= pixsel_new;
++    if (pixsel_new & PIXSEL_NEUTRAL) printf("# Pixsel: neutral advertisement observed\n");
++    if (pixsel_new & PIXSEL_HID_HINT) printf("# Pixsel: HID discovery hint observed\n");
++#endif
+     struct bt_hci_pkt *bt_hci_pkt = (struct bt_hci_pkt *)data;
+     bt_mon_tx((bt_hci_pkt->h4_hdr.type == BT_HCI_H4_TYPE_EVT) ? BT_MON_EVT : BT_MON_ACL_RX,
+         data + 1, len - 1);
+diff --git a/main/bluetooth/pixsel_observer.c b/main/bluetooth/pixsel_observer.c
+new file mode 100644
+index 0000000..78bc9fa
+--- /dev/null
++++ b/main/bluetooth/pixsel_observer.c
+@@ -0,0 +1,48 @@
++/* Pixsel Studios, experimental passive observer. SPDX-License-Identifier: Apache-2.0 */
++#include "pixsel_observer.h"
++#include <stdbool.h>
++#include <string.h>
++
++static const uint8_t uuid[16] = {0x01,0,0,0,0xa8,0x18,0xbc,0xa1,0x46,0x4f,0x42,0x7b,0x18,0x18,0xe1,0xb6};
++
++static uint8_t observe_ad(const uint8_t *p, size_t n, uint8_t event) {
++    bool hid = false, other = false;
++    uint8_t marker = 0;
++    while (n) {
++        size_t len = *p++; --n;
++        if (!len || len > n) return 0;
++        const uint8_t *v = p+1;
++        size_t count = len-1;
++        if (*p == 2 || *p == 3) {
++            if (!count || count % 2) return 0;
++            for (size_t i=0; i<count; i+=2) if (v[i]==0x12 && v[i+1]==0x18) hid=true;
++        } else if (*p == 0x21) {
++            if (count < 16) return 0;
++            if (!memcmp(v,uuid,sizeof uuid)) {
++                if (marker || count != 18 || v[16]!=0x18 || (v[17]!=0x08 && v[17]!=0x09)) return 0;
++                marker = v[17];
++            }
++        } else if (*p==0x19 || *p==0xff) other=true;
++        p+=len; n-=len;
++    }
++    if (other) return 0;
++    if (marker==0x08 && !hid && (event==2 || event==3)) return PIXSEL_NEUTRAL;
++    if (marker==0x09 && hid && event==0) return PIXSEL_HID_HINT;
++    return 0;
++}
++
++uint8_t pixsel_observe_h4(const uint8_t *f, size_t n) {
++    /* H4 event, LE Meta event, legacy Advertising Report. No writes or radio ops. */
++    if (!f || n<5 || n>258 || f[0]!=4 || f[1]!=0x3e || (size_t)f[2]+3!=n || f[3]!=2 || !f[4]) return 0;
++    unsigned reports=f[4];
++    f+=5; n-=5;
++    uint8_t seen=0;
++    for (unsigned i=0; i<reports; ++i) {
++        /* evt, addr type, six addr bytes, data length, data, RSSI. */
++        if (n<10 || f[0]>4 || f[8]>31 || (size_t)f[8]+10>n) return 0;
++        size_t data_len=f[8];
++        seen |= observe_ad(f+9,data_len,f[0]);
++        f+=data_len+10; n-=data_len+10;
++    }
++    return n==0 ? seen : 0;
++}
+diff --git a/main/bluetooth/pixsel_observer.h b/main/bluetooth/pixsel_observer.h
+new file mode 100644
+index 0000000..8c453d1
+--- /dev/null
++++ b/main/bluetooth/pixsel_observer.h
+@@ -0,0 +1,8 @@
++/* SPDX-License-Identifier: Apache-2.0 */
++#ifndef PIXSEL_OBSERVER_H
++#define PIXSEL_OBSERVER_H
++#include <stddef.h>
++#include <stdint.h>
++enum { PIXSEL_NEUTRAL = 1, PIXSEL_HID_HINT = 2 };
++uint8_t pixsel_observe_h4(const uint8_t *frame, size_t size);
++#endif
