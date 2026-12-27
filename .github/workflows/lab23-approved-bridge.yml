@@ -1,0 +1,19 @@
+name: Pixsel Link Lab23 approved transport bridge
+on:
+  push:
+    branches: [dev/lab23-approved-bridge]
+    paths: ['lab23bridge/**', '.github/workflows/lab23-approved-bridge.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify historical source hashes and execute gate regressions
+        run: bash lab23bridge/run-tests.sh
