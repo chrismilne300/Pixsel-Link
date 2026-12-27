@@ -1,0 +1,70 @@
+diff --git a/main/bluetooth/host.c b/main/bluetooth/host.c
+index 43fd6a3..038e969 100644
+--- a/main/bluetooth/host.c
++++ b/main/bluetooth/host.c
+@@ -383,7 +383,6 @@ static void bt_host_tx_pkt_ready(void) {
+ #ifdef CONFIG_BLUERETRO_PIXSEL_OBSERVER
+ #include "pixsel_observer.h"
+ #endif
+-
+ static int bt_host_rx_pkt(uint8_t *data, uint16_t len) {
+ #ifdef CONFIG_BLUERETRO_PIXSEL_OBSERVER
+     /* Optional observation only; do not consume, alter or connect to any packet. */
+@@ -392,6 +391,11 @@ static int bt_host_rx_pkt(uint8_t *data, uint16_t len) {
+     pixsel_seen |= pixsel_new;
+     if (pixsel_new & PIXSEL_NEUTRAL) printf("# Pixsel: neutral advertisement observed\n");
+     if (pixsel_new & PIXSEL_HID_HINT) printf("# Pixsel: HID discovery hint observed\n");
++    if (pixsel_new & PIXSEL_JOINT_LOCAL) printf("# Pixsel: Lab18L joint diagnostic observed\n");
++    if (pixsel_new & PIXSEL_PROFILE) printf("# Pixsel: Lab18M profile diagnostic observed\n");
++    if (pixsel_new & PIXSEL_PC_SCAN) printf("# Pixsel: PC scan diagnostic observed\n");
++    if (pixsel_new & PIXSEL_PC_PRIVATE) printf("# Pixsel: PC private diagnostic observed\n");
++    if (pixsel_new & PIXSEL_PC_JOINT) printf("# Pixsel: PC joint diagnostic observed\n");
+ #endif
+     struct bt_hci_pkt *bt_hci_pkt = (struct bt_hci_pkt *)data;
+     bt_mon_tx((bt_hci_pkt->h4_hdr.type == BT_HCI_H4_TYPE_EVT) ? BT_MON_EVT : BT_MON_ACL_RX,
+diff --git a/main/bluetooth/pixsel_observer.c b/main/bluetooth/pixsel_observer.c
+index 78bc9fa..181748c 100644
+--- a/main/bluetooth/pixsel_observer.c
++++ b/main/bluetooth/pixsel_observer.c
+@@ -19,7 +19,7 @@ static uint8_t observe_ad(const uint8_t *p, size_t n, uint8_t event) {
+         } else if (*p == 0x21) {
+             if (count < 16) return 0;
+             if (!memcmp(v,uuid,sizeof uuid)) {
+-                if (marker || count != 18 || v[16]!=0x18 || (v[17]!=0x08 && v[17]!=0x09)) return 0;
++                if (marker || count != 18 || v[16]!=0x18 || (v[17]<0x08 || v[17]>0x0e)) return 0;
+                 marker = v[17];
+             }
+         } else if (*p==0x19 || *p==0xff) other=true;
+@@ -28,6 +28,12 @@ static uint8_t observe_ad(const uint8_t *p, size_t n, uint8_t event) {
+     if (other) return 0;
+     if (marker==0x08 && !hid && (event==2 || event==3)) return PIXSEL_NEUTRAL;
+     if (marker==0x09 && hid && event==0) return PIXSEL_HID_HINT;
++    /* Public diagnostic markers only: none may initiate connection. */
++    if (marker==0x0a && hid && event==0) return PIXSEL_JOINT_LOCAL;
++    if (marker==0x0b && hid && event==0) return PIXSEL_PROFILE;
++    if (marker==0x0c && !hid && (event==2 || event==3)) return PIXSEL_PC_SCAN;
++    if (marker==0x0d && !hid && event==0) return PIXSEL_PC_PRIVATE;
++    if (marker==0x0e && hid && event==0) return PIXSEL_PC_JOINT;
+     return 0;
+ }
+ 
+diff --git a/main/bluetooth/pixsel_observer.h b/main/bluetooth/pixsel_observer.h
+index 8c453d1..3979734 100644
+--- a/main/bluetooth/pixsel_observer.h
++++ b/main/bluetooth/pixsel_observer.h
+@@ -3,6 +3,14 @@
+ #define PIXSEL_OBSERVER_H
+ #include <stddef.h>
+ #include <stdint.h>
+-enum { PIXSEL_NEUTRAL = 1, PIXSEL_HID_HINT = 2 };
++enum {
++    PIXSEL_NEUTRAL = 1u << 0,
++    PIXSEL_HID_HINT = 1u << 1,
++    PIXSEL_JOINT_LOCAL = 1u << 2,
++    PIXSEL_PROFILE = 1u << 3,
++    PIXSEL_PC_SCAN = 1u << 4,
++    PIXSEL_PC_PRIVATE = 1u << 5,
++    PIXSEL_PC_JOINT = 1u << 6,
++};
+ uint8_t pixsel_observe_h4(const uint8_t *frame, size_t size);
+ #endif
