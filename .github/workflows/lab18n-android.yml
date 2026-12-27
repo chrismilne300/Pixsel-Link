@@ -1,0 +1,43 @@
+name: Pixsel Link Lab18N independent diagnostics APK
+on:
+  push:
+    branches: [dev/lab18n-pc-diagnostics]
+    paths: ['lab18n/**', '.github/workflows/lab18n-android.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check official Android SDK components
+        run: |
+          test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/apksigner"
+      - name: Host report layout tests
+        run: |
+          mkdir -p /tmp/lab18n-host
+          javac -d /tmp/lab18n-host lab18n/app/src/main/java/com/pixsel/link/lab18n/Profile.java lab18n/tests/ProfileTest.java
+          java -cp /tmp/lab18n-host com.pixsel.link.lab18n.ProfileTest
+          python3 -m unittest discover -s lab18n/tests -p "test_*.py" -v
+      - name: Build and verify APK
+        run: |
+          cd lab18n
+          bash build-apk.sh
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs build-offline/Pixsel_Link_Lab18N_Profile.apk
+          "$ANDROID_HOME/build-tools/35.0.0/aapt2" dump badging build-offline/Pixsel_Link_Lab18N_Profile.apk
+          sha256sum build-offline/Pixsel_Link_Lab18N_Profile.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pixsel_Link_Lab18N_Profile
+          path: |
+            lab18n/build-offline/Pixsel_Link_Lab18N_Profile.apk
+            lab18n/tools/windows_probe.py
+            lab18n/README.md
+          retention-days: 30
