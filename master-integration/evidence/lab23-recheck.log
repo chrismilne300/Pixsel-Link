@@ -1,0 +1,25 @@
+PASS adapter acceptance distinct from delivery
+PASS identical retry and stable HID report
+PASS stale session, wrong sequence and nonterminal acknowledgement rejected
+PASS application completion and duplicate acknowledgement
+PASS retry after delivery does not enqueue twice
+PASS queue full backpressure, FIFO, retry and failure status
+PASS partial slot inactivity reset
+PASS explicit stop and fresh session
+PASS sequence exhaustion requires new session
+PASS all 256 single-bit corruptions rejected
+PASS 1000 messages with end-to-end queue/ack cycle
+PASS fresh session info, query correlation, no enqueue
+PASS next sequence unchanged by discovery and delivery, non-destructive
+PASS exhausted sequence explicitly flagged, no wrap
+PASS changed session exposed, malformed discovery rejected
+PASS 100 identical retries produce one simulated event
+PASS conflicting sequence rejected; original event preserved
+PASS wrong session, report ID, truncated packet
+PASS all 256 single-bit frame errors rejected at endpoint
+PASS UTF-8 text decoding
+PASS invalid UTF-8, invalid call length, unsupported type and empty text do not invoke actions
+PASS all 204 actual CPU I/O slots exactly match independent protocol reference, 49 fragments and final commit
+PASS stale and lost ACK explicitly rejected; exactly one accepted terminal ACK per fragment and commit
+PASS genuine BlastEm diagnostic connected (0, 255, 0)
+PASS genuine BlastEm diagnostic no-bridge (255, 0, 0)

@@ -1,0 +1,3 @@
+PASS all 131072 Java symbols match Lab10 Python byte-for-byte; descriptor exact
+PASS full Java two-pass report stream matches Lab10 Python byte-for-byte
+PASS three first-pass omissions repaired by unconditional second pass

@@ -1,0 +1,13 @@
+PASS 1 bytes, 1 fragments, commit, 10 scheduled slots (ACK delay 0)
+PASS 10 bytes, 1 fragments, commit, 10 scheduled slots (ACK delay 0)
+PASS 11 bytes, 2 fragments, commit, 26 scheduled slots (ACK delay 4)
+PASS 484 bytes, 49 fragments, commit, 402 scheduled slots (ACK delay 4)
+PASS 500 bytes, 50 fragments, commit, 206 scheduled slots (ACK delay 0)
+PASS wrong session fails before enqueue
+PASS argument, timeout and no automatic resend
+PASS corrupted discovery rejected
+PASS bounded pending status, no duplicate enqueue
+PASS endpoint failure prevents commit
+PASS four bounded BUSY attempts, existing queue preserved
+PASS sequence budget rejects wrap before enqueue
+ALL 12 GROUPS PASS; host simulation only

@@ -1,0 +1,28 @@
+name: Pixsel Link master host interoperability
+on:
+  push:
+    branches: [dev/master-plm01]
+    paths: ['master-integration/**', '.github/workflows/master-plm01.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Host C client and exact C adapter
+        run: bash master-integration/run_host_tests.sh
+      - name: Recovered Java endpoint and integration
+        run: |
+          cd master-integration
+          mkdir -p /tmp/pixsel-java
+          javac --release 8 -d /tmp/pixsel-java historical_lab23/java/*.java
+          java -cp /tmp/pixsel-java com.pixsel.phototransfer.GameEndpointTest
+          java -cp /tmp/pixsel-java com.pixsel.phototransfer.LongMessagesTest
+          gcc -std=c11 -Wall -Wextra -Werror -shared -fPIC console/{pl_client,bridge}.c historical_lab23/{link,transport}.c -o /tmp/master-client.so
+          python3 console/test_interop.py /tmp/master-client.so /tmp/pixsel-java
