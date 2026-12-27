@@ -26,3 +26,7 @@ jobs:
           java -cp /tmp/pixsel-java com.pixsel.phototransfer.LongMessagesTest
           gcc -std=c11 -Wall -Wextra -Werror -shared -fPIC console/{pl_client,bridge}.c historical_lab23/{link,transport}.c -o /tmp/master-client.so
           python3 console/test_interop.py /tmp/master-client.so /tmp/pixsel-java
+      - name: Photo format bridge
+        run: |
+          gcc -std=c11 -Wall -Wextra -Werror -shared -fPIC master-integration/photo/pl_photo.c -o /tmp/photo.so
+          python3 master-integration/photo/test_photo.py /tmp/photo.so

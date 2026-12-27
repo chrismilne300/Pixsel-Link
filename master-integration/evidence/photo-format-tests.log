@@ -1,0 +1,4 @@
+PASS 104 image patterns, 1490944 pixel indices, exact round trips
+PASS length, capacity, identical-buffer and null guards
+PASS recovered PL14IR fixture fixture.2bpp source CRC32 7e38732e packed CRC32 9dae63f0
+PASS recovered PL14IR fixture alt.2bpp source CRC32 11f20f11 packed CRC32 f2641fcf
