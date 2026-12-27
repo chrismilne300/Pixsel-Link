@@ -21,11 +21,13 @@ jobs:
         run: |
           cd master-integration
           mkdir -p /tmp/pixsel-java
-          javac --release 8 -d /tmp/pixsel-java historical_lab23/java/*.java
+          javac --release 8 -d /tmp/pixsel-java historical_lab23/java/*.java console/GatedPipe.java
           java -cp /tmp/pixsel-java com.pixsel.phototransfer.GameEndpointTest
           java -cp /tmp/pixsel-java com.pixsel.phototransfer.LongMessagesTest
+          java -cp /tmp/pixsel-java com.pixsel.phototransfer.ApprovedReportBridgeTest
           gcc -std=c11 -Wall -Wextra -Werror -shared -fPIC console/{pl_client,bridge}.c historical_lab23/{link,transport}.c -o /tmp/master-client.so
           python3 console/test_interop.py /tmp/master-client.so /tmp/pixsel-java
+          python3 console/test_interop.py /tmp/master-client.so /tmp/pixsel-java gated
       - name: Photo format bridge
         run: |
           gcc -std=c11 -Wall -Wextra -Werror -shared -fPIC master-integration/photo/pl_photo.c -o /tmp/photo.so
