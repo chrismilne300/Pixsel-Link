@@ -1,0 +1,18 @@
+name: PLM02 wired ownership host gate
+on:
+  push:
+    branches: [dev/plm02-wired-owner-gate]
+    paths:
+      - master-integration/wired-gate/**
+      - master-integration/console/**
+      - master-integration/historical_lab23/**
+      - .github/workflows/plm02-wired-gate.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh master-integration/wired-gate/check.sh

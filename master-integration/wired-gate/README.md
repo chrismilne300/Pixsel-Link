@@ -1,0 +1,45 @@
+# PLM02: controller-port ownership / Lab23 lease model
+
+**Host prototype only. No GPIO implementation, firmware image, connection, pairing, flashing, or native BlueRetro routing changes.** The user's existing adapter remains a protected stock control. Existing features must remain intact; coexistence is not yet proven.
+
+## Evidence recovered (28 Dec 2026)
+
+- PLM01 final checkpoint: [8a3aef35388df208474c5525d9e921991970c5ba](https://github.com/chrismilne300/Pixsel-Link/commit/8a3aef35388df208474c5525d9e921991970c5ba).
+- Exact Lab23 baseline: `master-integration/historical_lab23/transport.c` blob `8929697fa36a261e0b81fdfd8c3c727260a26814`, header `100777119d0572c654d43bcc9ce80fe1e19664a1`; `link.c` `c4246d8f472b997881ec4f8bfbd529411c28ad6b`, header `e8ff2f1074c965721a14c0210e1722a11a467dcf`; PLM01 `console/pl_client.c` `aad8ff74dde21d4d3776ccd134bc859e621e7a84`, header `da0a43cd6c0c107c930f68744fe0c11b9e3fe8de`. All six retrieved blobs hash identically in local test execution.
+- Lab18BR1 checkpoint: [34c5c43eadda9ded674483da1d494344be1dda2c](https://github.com/chrismilne300/Pixsel-Link/commit/34c5c43eadda9ded674483da1d494344be1dda2c). Prior ESP32 builds of disabled and opt-in passive observers compiled only; no flash or native report route. Padded app sizes 603552 and 604512 bytes. User adapter has no reported external USB recovery route. A matching partition table hash is not an exact rollback firmware.
+- Pinned upstream BlueRetro [ddfc31be1fa14a53bfea5b0afd38305c12d5724d](https://github.com/darthcloud/BlueRetro/tree/ddfc31be1fa14a53bfea5b0afd38305c12d5724d), matching the suffix of the user's observed beta version. Read-only [main/wired/sega_io.c](https://github.com/darthcloud/BlueRetro/blob/ddfc31be1fa14a53bfea5b0afd38305c12d5724d/main/wired/sega_io.c), blob `e8cf30356aee245825b1b4e0617fc6e4a2f50761`, [main/adapter/wired/wired.c](https://github.com/darthcloud/BlueRetro/blob/ddfc31be1fa14a53bfea5b0afd38305c12d5724d/main/adapter/wired/wired.c), blob `9098c1d0b4942bef657667a060aafa089d130403`. The upstream ref is a source reference, not proof of an exact manufacturer binary or board image.
+
+## Native interfaces versus Lab23
+
+| Route | Evidence and conclusion |
+|---|---|
+| Lab23 full-duplex carrier | Existing 32-byte (256-bit) slot: logical console TH clock and TR command bit; on rising TH after armed fall, adapter replies with TL bit and D0 clock acknowledgement. Acknowledgement here is at link level, not delivery. Existing Lab23 commands, sequence handling, report 0x70/ACK 0x71 unchanged. Physical timing/electrical behavior and reverse application messaging unproved. |
+| Stock Genesis 3/6-button | `sega_io.c` lines 1086–1102 configures TR as output on these modes; 1104–1120 configure TL/data outputs. Thus a Lab23 console-driven TR would conflict electrically with unmodified native modes. No in-band discovery while stock pad mode is running. Native TH polling and six-button cycle are not a free carrier. |
+| Stock mouse / three-wire handshake | Lines 215–275 wait on TR with TH abort, set data nibbles/TL; 308–322 mouse transmits five bytes using this handshake. TR is input but TH/TR meaning, TL and D0 data functions conflict. This does not provide a spare/private channel. |
+| Multitap / keyboard / other stock routes | Port allocation and native mode are not just a controller ID. Lines 1038–1067 map configurations into actual device types; special EA mode also drives TR on one port. No in-band probing or assumed spare pins, and no permission to replace the keyboard route here. |
+| Cross-port isolation | Both physical ports use shared masks (85–88), whole-register GPIO writes and a combined Genesis loop (460–811). One native task is selected (1171–1178). A second configured port is **not** proof that its pins can be isolated from native writes. This model requires both legacy port owners absent, not just the requested port. |
+| Built-in MD I/O serial mode | The [Sega Technical Overview, I/O port chapter pp. 73–75](https://www.backoldgaming.com/data/medias/files/documents/Genesis_Technical_Overview.pdf) documents programmable D0–D6 and hardware serial; [Plutiedev I/O ports](https://www.plutiedev.com/io-ports) describes TL=Tx, TR=Rx and baud selections 300/1200/2400/4800. Serial mode reverses TL/TR roles relative to Lab23; stock adapter direction cannot be assumed compatible. It is a separate future carrier requiring electrical/scheduler qualification, not a drop-in optimization. At 4800 bit/s / 10-bit UART character, nominal capacity is 480 bytes/s, 32-byte full-duplex slot >=66.7ms and 206 slots >=13.73s for a 500-byte transaction (ignores setup, ACK delay and retransmission). This is a model estimate only. |
+| Peripheral ID | [Plutiedev peripheral ID](https://www.plutiedev.com/peripheral-id) derives ID from TH/parallel reads; it classifies peripherals, not a trusted session or explicit owner authorization. Do not reuse ID as a security check. |
+
+`wired.c` native GENESIS mapping exists (line 35); its feedback entry is null (62). That is not a hidden reverse Pixsel Link path.
+
+## What the wrapper proves
+
+`wire_gate.c` wraps unchanged historic Transport with a single-owner lease. No communication or driven GPIO is present in the code. Prior approval and electrically qualified state are trusted **external inputs**, not measurements. The policy requires private-only mode, explicit approval, correct port, no native owners on either port, driver detach, exclusive scheduler, electrical qualification and peer approval. Each operation must carry current port and generation ticket; stale operations are ignored without affecting the active owner. The session must monotonically increase during one owner lifetime. The model rejects time reversal and bounds activity by a fixed 60-second lease and by a 100ms total partial-slot bound; all times are invented model bounds for tests, not physical requirements. Withdrawal of policy clears pending work and transport state; no implicit restart, no conclusion about uncertain downstream delivery. Caller reconciles before retry.
+
+This is a proof of an explicit logical authority boundary, not authentication, crash-persistent session uniqueness, a preemptive watchdog, hardware isolation or safe pin-level restoration. The model caller must poll/tick; failure to schedule it cannot revoke in real time. Denied read zeroes the *model output buffer*, which is not a command to drive a physical pin low. No startup or return-to-stock driver is implemented.
+
+## Reproduction
+
+`sh master-integration/wired-gate/check.sh`. Host C11, compiler warnings fatal, AddressSanitizer and UndefinedBehaviorSanitizer. In the local ptrace-based execution environment LeakSanitizer could not execute, so ran `ASAN_OPTIONS=detect_leaks=0 sh master-integration/wired-gate/check.sh`; the wrapper/test use no dynamic allocation. Result:
+```
+PASS: 4750 test scenarios, 425 full-duplex slots, 103 client reports (1/484/500-byte messages). Host only.
+```
+Includes 4480 policy matrix evaluations, loss of ownership at every partial bit index, all policy proof revocations, queued-report discard after revocation, lease/edge/total-slot and time reversal, rejection of stale generation and session ACKs, comparison of both logical line bits against standalone exact historical transport across a wrapping 32-bit timer, and the original console client completing three exact-payload transfers through the guarded transport to a simulated endpoint. No Android or RF receiver is tested by this wrapper.
+
+## Before any hardware or stock-route integration
+
+1. Keep user's current adapter unmodified. Determine exact hardware/board, manufacturer firmware identity, electrical buffering/direction capability and verified device-specific recovery path. A separate explicitly authorised recoverable test adapter is preferable; no purchase or disassembly is authorised here.
+2. Determine whether physical isolation is possible even with stock worker running; if not, implement a separately reviewed exclusive transition and restore with measured quiescence/no contention and no persisted config change. Never enter private mode implicitly or from stock traffic. Native task refactor, output disable/ownership transfer and safe back-to-native proof are pending.
+3. Bench and observe (with safe hardware and separate authorisation): voltage/direction, startup/teardown, line release, timing and jitter, idle/dropped clock, reset and partial transaction. Validate stock controller mappings, 3/6 button, mouse and pairing/OTA regressions first and after private mode. Only after private mode isolation can one consider simultaneous controller operation.
+4. Independent Pixel/Windows advertisement and approved private echo gates, separate from HOGP. Bind actual observed peer/session security to the lease, rather than treating the model booleans as evidence. Reverse application framing and physical nonblocking 68000 slot scheduling remain separate work. No complete bidirectional game/phone product or safe field firmware is claimed.
