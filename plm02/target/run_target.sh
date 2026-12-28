@@ -15,7 +15,7 @@ for file in master-integration/console/pl_client.c master-integration/historical
 done
 "$CC" "${flags[@]}" -Dmain=plm_test_main -c master-integration/console/test_client.c -o "$out/test_client.o"
 "$CC" -m68000 -c plm02/target/start.S -o "$out/start.o"
-"$CC" -m68000 -nostdlib -static -no-pie -Wl,-e,_start,-Map,"$out/target.map" -o "$out/target.elf" "$out"/{start,support,probe,pl_client,link,transport,pl_photo,test_client}.o -lgcc
+"$CC" -m68000 -nostdlib -static -no-pie -Wl,-e,_start,-Map,"$out/target.map" -o "$out/target.elf" "$out"/{start,support,probe,pl_client,link,transport,pl_photo,test_client}.o
 "${cross}readelf" -h "$out/target.elf" | tee "$out/elf-header.txt"
 "${cross}size" "$out"/{pl_client,link,transport,pl_photo,probe,support,test_client}.o "$out/target.elf" | tee "$out/sizes.txt"
 "${cross}nm" -u "$out/target.elf" | tee "$out/undefined.txt"

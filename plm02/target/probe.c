@@ -26,7 +26,28 @@ static void photos(void){
  }
  puts("PASS 8 image patterns, 114688 pixel indices, exact round trips");
 }
+#ifdef __m68k__
+extern unsigned __mulsi3(unsigned,unsigned);
+extern unsigned __udivsi3(unsigned,unsigned);
+extern unsigned __umodsi3(unsigned,unsigned);
+static void arithmetic(void){
+ assert(__mulsi3(0xffffffffu,2)==0xfffffffeu);
+ assert(__mulsi3(65536,65536)==0);
+ assert(__mulsi3(123456789,31)==3827160459u);
+ assert(__udivsi3(0xffffffffu,10)==429496729u);
+ assert(__umodsi3(0xffffffffu,10)==5);
+ assert(__udivsi3(0xffffffffu,0x80000000u)==1);
+ assert(__umodsi3(0xffffffffu,0x80000000u)==0x7fffffffu);
+ assert(__udivsi3(3,0xffffffffu)==0);
+ assert(__umodsi3(3,0xffffffffu)==3);
+ assert(__udivsi3(0xffffffffu,1)==0xffffffffu);
+ puts("PASS 10 freestanding arithmetic checks");
+}
+#endif
 int main(void){
+#ifdef __m68k__
+ arithmetic();
+#endif
  printf("MEASURE PLClient %u bytes, Transport %u bytes\n",(unsigned)sizeof(PLClient),(unsigned)sizeof(Transport));
  assert(plm_test_main()==0);photos();puts("PLM02 TARGET PROBE COMPLETE");return 0;
 }
