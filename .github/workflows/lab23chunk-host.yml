@@ -1,0 +1,19 @@
+name: Lab23 chunk carrier host verification
+on:
+  push:
+    branches: [dev/lab23-ble-chunk]
+    paths: ['lab23chunk/**', '.github/workflows/lab23chunk-host.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Original receiver, approval gate and chunked carrier
+        run: bash lab23chunk/run-tests.sh
