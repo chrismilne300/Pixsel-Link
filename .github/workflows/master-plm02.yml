@@ -1,0 +1,27 @@
+name: Pixsel Link PLM02 Motorola 68000 target validation
+on:
+  push:
+    branches: [dev/master-plm02]
+    paths: ['plm02/**', '.github/workflows/master-plm02.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  target:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host regression
+        run: bash plm02/target/run_host.sh
+      - name: Install Ubuntu cross compiler and CPU emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y gcc-m68k-linux-gnu binutils-m68k-linux-gnu libc6-dev-m68k-cross qemu-user
+      - name: Freestanding original client and photo conversion on 68000 CPU
+        run: bash plm02/target/run_target.sh /tmp/plm02-m68k
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: plm02-target-evidence
+          path: /tmp/plm02-m68k/
+          retention-days: 30
