@@ -6,7 +6,9 @@ mkdir -p "$out"; out="$(realpath "$out")"
 CC=m68k-linux-gnu-gcc; cross=m68k-linux-gnu-
 "$CC" --version | head -1
 qemu-m68k --version | head -1
-qemu-m68k -cpu help | tee "$out/cpu-models.txt"
+qemu-m68k -cpu help > "$out/cpu-models.txt" 2>&1 || true # QEMU lists models and exits 1
+cat "$out/cpu-models.txt"
+grep -qx m68000 "$out/cpu-models.txt"
 flags=(-m68000 -Os -ffreestanding -fno-builtin -fno-pic -fno-pie -fno-stack-protector -fstack-usage -Wall -Wextra -Werror -Iplm02/target/include)
 for file in master-integration/console/pl_client.c master-integration/historical_lab23/link.c master-integration/historical_lab23/transport.c master-integration/photo/pl_photo.c plm02/target/support.c plm02/target/probe.c; do
   "$CC" "${flags[@]}" -c "$file" -o "$out/$(basename "$file" .c).o"
