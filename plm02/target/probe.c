@@ -27,6 +27,7 @@ static void photos(void){
  puts("PASS 8 image patterns, 114688 pixel indices, exact round trips");
 }
 #ifdef __m68k__
+extern int __divsi3(int,int);
 extern unsigned __mulsi3(unsigned,unsigned);
 extern unsigned __udivsi3(unsigned,unsigned);
 extern unsigned __umodsi3(unsigned,unsigned);
@@ -41,7 +42,11 @@ static void arithmetic(void){
  assert(__udivsi3(3,0xffffffffu)==0);
  assert(__umodsi3(3,0xffffffffu)==3);
  assert(__udivsi3(0xffffffffu,1)==0xffffffffu);
- puts("PASS 10 freestanding arithmetic checks");
+ assert(__divsi3(-123,10)==-12);
+ assert(__divsi3(123,-10)==-12);
+ assert(__divsi3(-123,-10)==12);
+ assert(__divsi3(-2147483647-1,1)==(-2147483647-1));
+ puts("PASS 14 freestanding arithmetic checks");
 }
 #endif
 int main(void){

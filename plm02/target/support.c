@@ -28,3 +28,10 @@ static unsigned divide(unsigned n,unsigned d,unsigned *rem){
 }
 unsigned __udivsi3(unsigned n,unsigned d){unsigned r;return divide(n,d,&r);}
 unsigned __umodsi3(unsigned n,unsigned d){unsigned r;divide(n,d,&r);return r;}
+int __divsi3(int n,int d){
+ unsigned a=(unsigned)n,b=(unsigned)d,r;
+ if(n<0)a=0u-a;
+ if(d<0)b=0u-b;
+ unsigned q=divide(a,b,&r);
+ return (int)((n<0)!=(d<0)?0u-q:q);
+}
