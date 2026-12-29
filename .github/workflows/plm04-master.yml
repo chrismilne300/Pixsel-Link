@@ -1,0 +1,33 @@
+name: PLM04 cross-language ATT regression
+on:
+  push:
+    branches: [dev/master-plm04]
+    paths: ['plm04/**', '.github/workflows/plm04-master.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Existing transport and reverse receiver
+        run: |
+          bash plm02/target/run_host.sh
+          python3 plm02/reverse/test_mailbox.py
+          python3 plm03/test_bridge.py
+      - uses: actions/checkout@v4
+        with:
+          ref: aff553c810a8341b9947dd0965e103e8244752d2
+          path: pinned-firmware
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: b81ab729ef9143b8badcbacbad36b82738aa3fff
+          path: pinned-client
+          persist-credentials: false
+      - name: Actual client/ATT dispatcher/reference handoff
+        run: |
+          test "$(git -C pinned-firmware rev-parse HEAD)" = aff553c810a8341b9947dd0965e103e8244752d2
+          test "$(git -C pinned-client rev-parse HEAD)" = b81ab729ef9143b8badcbacbad36b82738aa3fff
+          bash plm04/cross/run.sh pinned-firmware/plm04/att-integration pinned-client/plm04/client/client.js
