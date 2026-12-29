@@ -1,0 +1,24 @@
+name: PLM05 host-only local approval
+on:
+  push:
+    branches: [dev/plm05-approval]
+    paths: ['plm05/approval/**', '.github/workflows/plm05-approval.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: aff553c810a8341b9947dd0965e103e8244752d2
+          path: pinned-firmware
+          persist-credentials: false
+      - name: Verify exact baseline and run sanitizer tests
+        run: |
+          test "$(git -C pinned-firmware rev-parse HEAD)" = aff553c810a8341b9947dd0965e103e8244752d2
+          bash plm05/approval/run.sh pinned-firmware/plm04/att-integration
