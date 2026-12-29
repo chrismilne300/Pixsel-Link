@@ -1,0 +1,82 @@
+--- a/main/bluetooth/host.c
++++ b/main/bluetooth/host.c
+@@ -20,6 +20,9 @@
+ #include "l2cap.h"
+ #include "sdp.h"
+ #include "att_cfg.h"
++#ifdef PIXSEL_LINK_EXPERIMENT
++#include "pixsel/att_hook.h"
++#endif
+ #include "att_hid.h"
+ #include "smp.h"
+ #include "tools/util.h"
+@@ -338,6 +341,11 @@
+ 
+     if (device == NULL) {
+         if (pkt->l2cap_hdr.cid == BT_L2CAP_CID_ATT) {
++#ifdef PIXSEL_LINK_EXPERIMENT
++            if (pl04_target_att(&bt_dev_conf, pkt, pkt_len)) {
++                return;
++            }
++#endif
+             bt_att_cfg_hdlr(&bt_dev_conf, pkt, pkt_len);
+         }
+         else {
+--- a/main/bluetooth/hci.c
++++ b/main/bluetooth/hci.c
+@@ -12,6 +12,9 @@
+ #include "mon.h"
+ #include "hci.h"
+ #include "att.h"
++#ifdef PIXSEL_LINK_EXPERIMENT
++#include "pixsel/att_hook.h"
++#endif
+ #include "att_hid.h"
+ #include "smp.h"
+ #include "tools/util.h"
+@@ -1031,6 +1034,9 @@
+             struct bt_hci_evt_le_conn_complete *le_conn_complete =
+                 (struct bt_hci_evt_le_conn_complete *)(bt_hci_evt_pkt->evt_data + sizeof(struct bt_hci_evt_le_meta_event));
+             printf("# BT_HCI_EVT_LE_CONN_COMPLETE\n");
++#ifdef PIXSEL_LINK_EXPERIMENT
++            pl04_target_revoke();
++#endif
+             bt_host_get_dev_from_bdaddr(le_conn_complete->peer_addr.a.val, &device);
+             if (device) {
+                 if (le_conn_complete->status) {
+@@ -1401,6 +1407,9 @@
+         {
+             struct bt_hci_evt_conn_complete *conn_complete = (struct bt_hci_evt_conn_complete *)bt_hci_evt_pkt->evt_data;
+             printf("# BT_HCI_EVT_CONN_COMPLETE\n");
++#ifdef PIXSEL_LINK_EXPERIMENT
++            pl04_target_revoke();
++#endif
+             bt_host_get_dev_from_bdaddr(conn_complete->bdaddr.val, &device);
+             if (device) {
+                 if (conn_complete->status) {
+@@ -1460,6 +1469,9 @@
+         {
+             struct bt_hci_evt_disconn_complete *disconn_complete = (struct bt_hci_evt_disconn_complete *)bt_hci_evt_pkt->evt_data;
+             printf("# BT_HCI_EVT_DISCONN_COMPLETE\n");
++#ifdef PIXSEL_LINK_EXPERIMENT
++            pl04_target_revoke();
++#endif
+             bt_host_get_dev_from_handle(disconn_complete->handle, &device);
+             if (device) {
+                 printf("# DISCONN from dev: %ld\n", device->ids.id);
+--- a/main/CMakeLists.txt
++++ b/main/CMakeLists.txt
+@@ -127,3 +127,13 @@
+ 
+ target_link_libraries(${COMPONENT_TARGET} "-u ld_include_my_startup_file")
+ target_link_libraries(${COMPONENT_TARGET} "-u ld_include_core0_stall_highint_hdl")
++
++option(PIXSEL_LINK_EXPERIMENT "Opt-in, default-denied Pixsel Link ATT discovery" OFF)
++if(PIXSEL_LINK_EXPERIMENT)
++    target_sources(${COMPONENT_LIB} PRIVATE
++        "pixsel/mailbox.c"
++        "pixsel/wire.c"
++        "pixsel/att_dispatch.c"
++        "pixsel/att_hook.c")
++    target_compile_definitions(${COMPONENT_LIB} PRIVATE PIXSEL_LINK_EXPERIMENT=1)
++endif()

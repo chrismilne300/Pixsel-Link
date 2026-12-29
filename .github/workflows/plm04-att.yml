@@ -1,0 +1,73 @@
+name: PLM04 ATT integration verification
+on:
+  push:
+    branches: [dev/plm04-att-integration]
+  workflow_dispatch:
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Host sanitizer tests
+        run: |
+          cd plm04/att-integration
+          test "$(git hash-object mailbox.c)" = aa2d3975ad046a861e7d0106a3fbf62efe191b9f
+          test "$(git hash-object mailbox.h)" = 4ee41c9aaee5b8e9c890763ab7440305414eeedb
+          cc -std=c11 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer test_dispatch.c att_dispatch.c wire.c mailbox.c -o /tmp/att-test
+          /tmp/att-test
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [upstream, patched-disabled, patched-enabled]
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/darthcloud/idf-blueretro:v5.5.0_2024-12-02
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: darthcloud/BlueRetro
+          ref: ddfc31be1fa14a53bfea5b0afd38305c12d5724d
+          submodules: recursive
+          fetch-depth: 0
+          path: upstream-br
+      - name: Exact upstream, optional patch and compile (no binary artifacts)
+        shell: bash
+        run: |
+          set -euo pipefail
+          . "$IDF_PATH/export.sh"
+          ROOT="$PWD"
+          cd upstream-br
+          git config --global --add safe.directory "$PWD"
+          test "$(git rev-parse HEAD)" = ddfc31be1fa14a53bfea5b0afd38305c12d5724d
+          test "$(git hash-object main/bluetooth/host.c)" = 89b69922b0f0b884515c6c9c1a625b5c83b72d19
+          test "$(git hash-object main/bluetooth/hci.c)" = 4e2f39be7dc66f765315b9375831afd893189dc8
+          test "$(git hash-object main/CMakeLists.txt)" = 9133784b5fc2dab43735e351d3a2c330c79ca102
+          BR_VARIANT="${{ matrix.variant }}"
+          OPT=OFF
+          if [ "$BR_VARIANT" != upstream ]; then
+            git apply --check "$ROOT/plm04/att-integration/upstream.patch"
+            git apply "$ROOT/plm04/att-integration/upstream.patch"
+            mkdir -p main/pixsel
+            for f in mailbox wire att_dispatch att_hook; do
+              cp "$ROOT/plm04/att-integration/$f.c" "$ROOT/plm04/att-integration/$f.h" main/pixsel/
+            done
+            if [ "$BR_VARIANT" = patched-enabled ]; then OPT=ON; fi
+          fi
+          test "$(git hash-object main/bluetooth/att_cfg.c)" = 700ed484d6f0b809c664b8b3e8bd8a88a84283c9
+          test "$(git hash-object main/bluetooth/att.c)" = 1aad82b42bc0e5e0887ae3d9e3b60b7a55f041b6
+          cp configs/hw1/genesis sdkconfig
+          printf '%s\n' 'PLM04 compile evidence HW1 Genesis' | cut -c -31 > version.txt
+          if [ "$BR_VARIANT" = upstream ]; then
+            BR_HW=_hw1 BR_SYS=_genesis idf.py reconfigure build
+          else
+            BR_HW=_hw1 BR_SYS=_genesis idf.py -DPIXSEL_LINK_EXPERIMENT="$OPT" reconfigure build
+          fi
+          BR_HW=_hw1 BR_SYS=_genesis idf.py size
+          if [ "$BR_VARIANT" = patched-enabled ]; then
+            grep -q pl04_target_att build/*.map
+          else
+            if grep -q pl04_target_att build/*.map; then echo 'Unexpected experimental symbol'; exit 1; fi
+          fi
+          echo "VERIFIED COMPILE $BR_VARIANT"
