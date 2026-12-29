@@ -1,0 +1,13 @@
+name: PLM03 BlueRetro file-transfer RAM semantics
+on:
+  push:
+    branches: [dev/plm03-br-file-reuse]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mailbox:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash plm03/blue-retro-file-reuse/run_tests.sh
