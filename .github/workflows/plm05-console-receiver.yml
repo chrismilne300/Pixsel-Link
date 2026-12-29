@@ -1,0 +1,35 @@
+name: PLM05 console receiver
+on:
+  push:
+    branches: [dev/plm05-console-receiver, main, master]
+    paths:
+      - 'plm05/console-receiver/**'
+      - 'plm03/file_bridge.py'
+      - 'plm02/**'
+      - '.github/workflows/plm05-console-receiver.yml'
+  pull_request:
+    paths:
+      - 'plm05/console-receiver/**'
+      - 'plm03/file_bridge.py'
+      - 'plm02/**'
+      - '.github/workflows/plm05-console-receiver.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          out=$(mktemp -d)
+          python3 plm05/console-receiver/generate.py > "$out/fixtures.h"
+          cc -std=c11 -Wall -Wextra -Werror -g -O1 -fsanitize=address,undefined -fno-pie -no-pie -I"$out" plm05/console-receiver/{receiver,sha256,test}.c -o "$out/receiver"
+          "$out/receiver" | tee "$out/log"
+          grep -q '^PASS 39 receiver scenarios, 19 exact fixtures, 63 PLF1 blocks, 14089 binary bytes;' "$out/log"
+  m68000:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y gcc-m68k-linux-gnu binutils-m68k-linux-gnu libc6-dev-m68k-cross qemu-user
+      - run: bash plm05/console-receiver/run_target.sh
