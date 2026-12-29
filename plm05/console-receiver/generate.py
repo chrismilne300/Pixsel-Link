@@ -22,6 +22,7 @@ for i,n in enumerate(lengths):
         for k in reversed(range(o.count)):
             assert receiver.receive(o,k,box.read(lease,o,k))
         assert receiver.commit(o)
+        assert receiver.commit(o)
         assert box.receipt(lease,o)
         assert o.length==len(f) and o.crc==zlib.crc32(f)
         print(' {(const uint8_t *)"'+f.decode()+'",'+f'{o.length},0x{o.crc:08x}u'+'},')

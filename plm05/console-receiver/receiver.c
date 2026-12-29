@@ -84,9 +84,10 @@ bool pl5_offer_commit(pl5_receiver *r,const pl5_offer *o){
     uint16_t bit=(uint16_t)(1u<<i);unsigned off=i*PL5_BLOCK;
     if(r->block_mask&bit){
         bool matches=memcmp(r->file+off,decoded,n)==0;
-        clear_offer(r);return matches;
+        if(!matches)clear_offer(r);
+        return matches;
     }
-    memcpy(r->file+off,decoded,n);r->block_mask|=bit;clear_offer(r);return true;
+    memcpy(r->file+off,decoded,n);r->block_mask|=bit;return true;
 }
 bool pl5_finish(pl5_receiver *r){
     if(r->state==PL5_READY)return true;

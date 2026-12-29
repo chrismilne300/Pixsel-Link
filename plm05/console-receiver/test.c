@@ -18,7 +18,9 @@ static bool feed(const pl5_offer *o,const uint8_t *p){
         assert(pl5_offer_part(&r,o,(uint16_t)i,p+off,n));
         assert(pl5_offer_part(&r,o,(uint16_t)i,p+off,n));
     }
-    return pl5_offer_commit(&r,o);
+    bool ok=pl5_offer_commit(&r,o);
+    if(ok)assert(pl5_offer_commit(&r,o)); /* lost receipt: commit can be retried without resending */
+    return ok;
 }
 static void valid(const fixture *f){
     pl5_init(&r);hidden();assert(pl5_begin(&r,1,100,&f->m));hidden();
