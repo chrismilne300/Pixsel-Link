@@ -25,3 +25,9 @@ Actual client JS and firmware C ATT dispatcher in separate processes with a test
 - Firmware candidate commit aff553c810a8341b9947dd0965e103e8244752d2, standalone host parser/dispatcher sanitized test: 4096 full transfers, 840910 chunks; 4128-byte context. Actual target build pending at this checkpoint; no local arm provider integrated.
 - Browser client commit b81ab729ef9143b8badcbacbad36b82738aa3fff; client.js blob 8087a24fb8c7dbc14d5c3d922a26f0b901e72543. 39 tests in CI 52600150778.
 - Stock preservation audit commit d1c2313376775952c8ddaaeba8ba3b7c634177e7: 30 pinned upstream blobs, 30 inserted lines in three files, no deleted lines, feature-off source equivalence after guard removal; 9 unit tests. Not binary equivalence. Stock handle-less EXEC_WRITE can save stock configuration (even if a private prepare request was rejected), so client uses only short write-with-response, no prepare/execute. No hardware recovery image yet.
+
+## Verified checkpoint (29 December 2026)
+- Combined master CI 52600782294, job 162765813285: success; logs confirm 15 cross-language cases, 11 reference handoffs, 8282 bytes each, original regressions passed. Code commit 03bca7346f7e31d820cc8cb078b1dda40e31429a.
+- Firmware CI 52600636270: host job 162765308238 success, three ESP32 build jobs pending at report time; consult run for later completion. Source patch exact commit aff553c810a8341b9947dd0965e103e8244752d2.
+- Independent audit head 362956087e05c0947914b3f9ecb8c3d1b8229df1, CI 52600773247 succeeded against exact firmware patch. 30 upstream blobs, 9 guard tests, 3 stock files / 30 additive lines, no deletions.
+- No actual hardware connected, no install or data write. C test shim arm/READY readout is an artificial trusted interface, not exposed by target hook.
