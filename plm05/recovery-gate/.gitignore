@@ -1,0 +1,8 @@
+*.bin
+*.dump
+*.raw
+*.hex
+*.elf
+evidence.json
+capture*
+__pycache__/

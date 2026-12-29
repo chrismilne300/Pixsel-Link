@@ -1,0 +1,15 @@
+{
+  "exact_board_identity": false,
+  "documented_recovery_interface": false,
+  "electrical_qualification": false,
+  "read_only_consent": false,
+  "independent_capture": false,
+  "stock_baseline": false,
+  "privacy_storage": false,
+  "active_app_identity_verified": false,
+  "recovery_plan_reviewed": false,
+  "candidate_target_verified": false,
+  "flash_bytes_reported": null,
+  "secure_boot": "unknown",
+  "flash_encryption": "unknown"
+}
