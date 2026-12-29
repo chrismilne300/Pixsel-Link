@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pixsel Link • BlueRetro Read-only Probe</title>
+<style>
+body{font:16px system-ui,sans-serif;max-width:720px;margin:0 auto;padding:24px;background:#20242c;color:#edf2f9}
+h1{font-size:1.6em}section{padding:16px;border:1px solid #424c5e;border-radius:12px;margin:16px 0}
+label{display:flex;gap:12px;align-items:start}button{background:#9de3da;color:#182329;border:0;border-radius:8px;padding:12px;font:inherit;font-weight:bold;cursor:pointer}button:disabled{opacity:.45;cursor:default}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9em}small{color:#c1cad8}
+</style>
+</head>
+<body>
+<h1>Pixsel Link • BlueRetro</h1>
+<p>Read-only adapter discovery. No firmware, settings, files or controller reports are sent by this page.</p>
+<section>
+<p>Leave the Nomad/BlueRetro powered ON, but switch off all paired controllers and nearby Bluetooth accessories. Close all other BlueRetro configuration pages.</p>
+<label><input id="isolated" type="checkbox"><span>Controllers are off and no other BlueRetro client is connected. I will select only my own adapter.</span></label>
+<p><button id="probe" disabled>Find BlueRetro and inspect</button> <button id="copy" disabled>Copy report</button></p>
+<small>BlueRetro may be unavailable while a controller is connected. The browser handles Bluetooth discovery and may perform standard protocol setup. No app-level writes.</small>
+</section>
+<section aria-live="polite">
+<strong>Diagnostic report</strong>
+<pre id="report">Waiting for isolation confirmation.</pre>
+</section>
+<script id="probe-core">
+"use strict";
+const BlueRetroProbe = (() => {
+  const base = "56830f56-5180-fab0-314b-2fa176799a";
+  const serviceUUID = base + "00";
+  const table = Object.freeze([
+    ["01","Global config","RW"],["02","Output control","W"],["03","Output data","RW"],
+    ["04","Input control","W"],["05","Input data","RW"],["06","ABI (direct)","R"],
+    ["07","Config command","RW"],["08","OTA data","W"],["09","Firmware version (direct)","R"],
+    ["0a","Memory card control","W"],["0b","Memory card data","RW"],["0c","BD address","R"]
+  ].map(([suffix,label,expected])=>Object.freeze({uuid:base+suffix,suffix,label,expected})));
+  function fail(message) { throw new Error(message); }
+  function access(p) {
+    return (p && p.read ? "R" : "") +
+      (p && (p.write || p.writeWithoutResponse || p.authenticatedSignedWrites) ? "W" : "") || "-";
+  }
+  function timebox(task, ms, label, onLate = () => {}) {
+    let expired=false, timer;
+    return new Promise((resolve,reject)=>{
+      timer=setTimeout(()=>{expired=true;reject(new Error(label+" timed out"));},ms);
+      Promise.resolve().then(task).then(value=>{
+        if(expired){try{onLate(value);}catch(_){}return;}
+        clearTimeout(timer);resolve(value);
+      },error=>{if(!expired){clearTimeout(timer);reject(error);}});
+    });
+  }
+  function bytes(v) {
+    if (!v || !ArrayBuffer.isView(v) || v.byteLength>23) fail("Invalid read payload");
+    return new Uint8Array(v.buffer,v.byteOffset,v.byteLength);
+  }
+  function decodeABI(v) {
+    const b=bytes(v); if(b.length!==1)fail("ABI length not one byte");
+    return b[0];
+  }
+  function decodeFW(v) {
+    const b=bytes(v);
+    const nul=b.indexOf(0), raw=nul<0?b:b.subarray(0,nul);
+    if(raw.length===0||raw.some(x=>x<32||x>126))fail("Firmware version is not printable");
+    return {text:String.fromCharCode(...raw),byteLength:b.length,possibleTruncation:nul<0};
+  }
+  async function run(bluetooth, {isolated=false, timeoutMs=10000, onProgress=()=>{}}={}) {
+    const result={probe:"PLM03-BR-RO-1",status:"not-started",name:null,service:false,
+      metadata:[],abi:null,firmware:null,memoryCardMetadata:false,
+      applicationWrites:0,disconnectRequested:false,connectedAfterCleanup:null,reloadBeforeRetry:false,errors:[]};
+    if(!isolated){result.errors.push("Isolation confirmation required");return result;}
+    if(!bluetooth||typeof bluetooth.requestDevice!=="function"){result.errors.push("Web Bluetooth unavailable");return result;}
+    if(!Number.isFinite(timeoutMs)||timeoutMs<1||timeoutMs>60000){result.errors.push("Invalid timeout");return result;}
+    let device, stage="device chooser", server;
+    try {
+      // Official BlueRetroWebCfg uses namePrefix, not the advertised service UUID.
+      // Call directly in the button activation, before awaiting.
+      device=await bluetooth.requestDevice({filters:[{namePrefix:"BlueRetro"}],optionalServices:[serviceUUID]});
+      if(!device||!device.gatt||typeof device.name!=="string"||!device.name.startsWith("BlueRetro")) fail("Device name/identity not accepted");
+      result.name=device.name;
+      stage="connect";onProgress(stage);
+      server=await timebox(()=>device.gatt.connect(),timeoutMs,stage,()=>{
+        if(device.gatt.connected)device.gatt.disconnect();
+      });
+      if(!server||!device.gatt.connected)fail("GATT not connected");
+      stage="discover service";onProgress(stage);
+      const service=await timebox(()=>server.getPrimaryService(serviceUUID),timeoutMs,stage);
+      if(!service||String(service.uuid).toLowerCase()!==serviceUUID)fail("Wrong primary service");
+      result.service=true;
+      stage="enumerate characteristics";onProgress(stage);
+      const discovered=await timebox(()=>service.getCharacteristics(),timeoutMs,stage);
+      if(!Array.isArray(discovered)||discovered.length>64)fail("Invalid characteristic list");
+      const indexed=new Map();
+      for(const ch of discovered) {
+        const uuid=String(ch.uuid).toLowerCase();
+        if(indexed.has(uuid))fail("Duplicate characteristic UUID");
+        indexed.set(uuid,ch);
+      }
+      result.metadata=table.map(({uuid,suffix,label,expected})=>{
+        const ch=indexed.get(uuid);
+        return {suffix,label,expected,observed:ch?access(ch.properties):"absent"};
+      });
+      result.memoryCardMetadata=result.metadata.some(x=>x.suffix==="0a"&&x.observed==="W") &&
+        result.metadata.some(x=>x.suffix==="0b"&&x.observed==="RW");
+      for(const [suffix,field,decode] of [["06","abi",decodeABI],["09","firmware",decodeFW]]) {
+        // Exactly two direct read-only IDs. Never read command or memory card data.
+        const ch=indexed.get(base+suffix);
+        if(!ch||access(ch.properties)!=="R") {result.errors.push(field+": absent or not direct read-only");continue;}
+        stage="read "+field;onProgress(stage);
+        if(!device.gatt.connected)fail("Connection lost before "+field);
+        try {
+          result[field]=decode(await timebox(()=>ch.readValue(),timeoutMs,stage));
+        } catch(e) {
+          result.errors.push(stage+": "+String(e.message||e));
+          // Don't issue another operation after timeout or read failure.
+          break;
+        }
+      }
+      result.status=result.abi!==null&&result.firmware!==null?"identity-read":"metadata-only";
+    } catch(e) {
+      result.errors.push(stage+": "+String(e.message||e));
+      if(stage==="connect"&&e.message==="connect timed out")result.reloadBeforeRetry=true;
+      result.status=result.service?"metadata-incomplete":"unavailable";
+    } finally {
+      if(device&&device.gatt) {
+        try {
+          result.disconnectRequested=true;
+          device.gatt.disconnect();
+          result.connectedAfterCleanup=!!device.gatt.connected;
+          if(result.connectedAfterCleanup){result.errors.push("GATT still connected; close page before restoring controllers");result.reloadBeforeRetry=true;}
+        } catch(e){result.errors.push("Disconnect error: "+String(e.message||e));result.reloadBeforeRetry=true;}
+      }
+    }
+    return result;
+  }
+  return Object.freeze({run, serviceUUID, table, decodeABI, decodeFW});
+})();
+</script>
+<script>
+"use strict";
+const check=document.getElementById("isolated"), probe=document.getElementById("probe"),
+  copy=document.getElementById("copy"), report=document.getElementById("report");
+let running=false, reloadRequired=false, lastReport="";
+check.addEventListener("change",()=>{probe.disabled=!check.checked||running||reloadRequired;});
+probe.addEventListener("click",async()=>{
+  if(running||reloadRequired||!check.checked)return;
+  running=true;check.disabled=true;probe.disabled=true;copy.disabled=true;
+  report.textContent="Choose your own BlueRetro adapter.";
+  try {
+    const r=await BlueRetroProbe.run(navigator.bluetooth,{isolated:true,onProgress:s=>{
+      report.textContent=s+"...";
+    }});
+    reloadRequired=r.reloadBeforeRetry;
+    lastReport=JSON.stringify(r,null,2);
+    report.textContent=lastReport+(reloadRequired?"\nClose or reload this page before another attempt.":"");
+    copy.disabled=false;
+  }catch(e){report.textContent=String(e);}
+  finally {running=false;check.disabled=false;probe.disabled=!check.checked||reloadRequired;}
+});
+copy.addEventListener("click",async()=>{
+  try{await navigator.clipboard.writeText(lastReport);}catch(_){report.textContent=lastReport+"\nClipboard unavailable; select and copy the report manually.";}
+});
+</script>
+</body>
+</html>

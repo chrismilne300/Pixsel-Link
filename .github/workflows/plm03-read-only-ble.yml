@@ -1,0 +1,17 @@
+name: PLM03 BlueRetro read-only client
+on:
+  push:
+    branches: [dev/plm03-read-only-ble]
+    paths: ['plm03/read-only-ble/**', '.github/workflows/plm03-read-only-ble.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node plm03/read-only-ble/test.cjs
