@@ -19,3 +19,6 @@ LE integers:
 - Private prepare writes unsupported, write commands ignored. No execute issued by conforming private client. Stock handle-less execute code may rewrite config if sent by arbitrary clients; it remains unmodified, and this project does not harden it.
 
 Host ASan/UBSan checks lengths 1–4096, 840910 data chunks (each repeated and conflict-probed), wrong handles, old lease, revocation, status redaction, stock handle passthrough. Host sizeof(ctx)=4128. No physical BLE/console transfer or timing proof. Exact compile workflow uses stock HW1 Genesis and both patched variants, no firmware artifacts. Do not flash.
+
+## Dependency recovery
+Initial target run 52600636270 failed checkout because original darthcloud/liblfds7.1.1 repository returned 404. Previous successful Lab18K log verifies gitlink da3494fef10df4681e267d8b2b8cce2c90d5a9fa. Connector confirms the exact commit object is available at swift-nav/liblfds7.1.1; retry checks both upstream gitlink and actual checkout SHA. No source version substitution.
