@@ -1,0 +1,47 @@
+name: PLM05 integrated offline regression
+on:
+  push:
+    branches: [dev/master-plm05]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: aff553c810a8341b9947dd0965e103e8244752d2
+          path: firmware
+      - uses: actions/checkout@v4
+        with:
+          ref: b81ab729ef9143b8badcbacbad36b82738aa3fff
+          path: client
+      - uses: actions/checkout@v4
+        with:
+          ref: 7807f65667d4744f0d966d0f5bec6374cfeb37e3
+          path: console
+      - uses: actions/checkout@v4
+        with:
+          ref: 8e8afd854332159cab184470f6641497c2c228cb
+          path: approval
+      - uses: actions/checkout@v4
+        with:
+          ref: eb33a22766de849925665380f4d7b7d1964e6520
+          path: recovery
+      - name: Verify immutable input pins
+        run: |
+          test "$(git -C firmware rev-parse HEAD)" = aff553c810a8341b9947dd0965e103e8244752d2
+          test "$(git -C client rev-parse HEAD)" = b81ab729ef9143b8badcbacbad36b82738aa3fff
+          test "$(git -C console rev-parse HEAD)" = 7807f65667d4744f0d966d0f5bec6374cfeb37e3
+          test "$(git -C approval rev-parse HEAD)" = 8e8afd854332159cab184470f6641497c2c228cb
+          test "$(git -C recovery rev-parse HEAD)" = eb33a22766de849925665380f4d7b7d1964e6520
+      - name: Original PLM04 cross regression
+        run: bash plm04/cross/run.sh firmware/plm04/att-integration client/plm04/client/client.js
+      - name: PLM05 readback and receiver
+        run: bash plm05/run.sh firmware/plm04/att-integration client/plm04/client/client.js console/plm05/console-receiver
+      - name: Separate approval policy regression
+        run: bash approval/plm05/approval/run.sh firmware/plm04/att-integration
+      - name: Recovery gate
+        run: cd recovery/plm05/recovery-gate && python3 -m unittest -v test_verify
