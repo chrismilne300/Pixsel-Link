@@ -7,7 +7,7 @@ OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 python3 "$SRC/generate.py" > "$OUT/fixtures.h"
 CC=m68k-linux-gnu-gcc
-FLAGS=(-m68000 -Os -g -std=c11 -Wall -Wextra -Werror -fno-builtin -ffreestanding -fno-pic -fno-pie -fno-stack-protector -fstack-usage -I"$TGT/include" -I"$OUT")
+FLAGS=(-m68000 -Os -g -std=c11 -Wall -Wextra -Werror -fno-builtin -ffreestanding -fno-pic -fno-pie -fno-stack-protector -fstack-usage -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -I"$TGT/include" -I"$OUT")
 for source in "$SRC/receiver.c" "$SRC/sha256.c" "$SRC/test.c" "$TGT/support.c"; do
     "$CC" "${FLAGS[@]}" -c "$source" -o "$OUT/$(basename "$source" .c).o"
 done
