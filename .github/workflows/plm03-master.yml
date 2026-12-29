@@ -14,3 +14,13 @@ jobs:
       - run: bash plm02/target/run_host.sh
       - run: python3 plm02/reverse/test_mailbox.py
       - run: python3 plm03/test_bridge.py
+      - name: Checkout exact RAM model from specialist branch
+        uses: actions/checkout@v4
+        with:
+          ref: c93f47424b1556d8c332feaebb1c57159fa77552
+          path: pinned-ram
+          persist-credentials: false
+      - name: Cross-model compatibility
+        run: |
+          test "$(git -C pinned-ram rev-parse HEAD)" = c93f47424b1556d8c332feaebb1c57159fa77552
+          python3 plm03/test_cross_model.py pinned-ram/plm03/blue-retro-file-reuse
