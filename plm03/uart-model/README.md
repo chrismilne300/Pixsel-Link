@@ -46,3 +46,5 @@ Run bash plm03/uart-model/check.sh. Local ASan/UBSan passes (local ptrace needs 
 2. Board level proof of direction/isolation, exclusive scheduler and reversible native mode handoff. No shared GPIO reconfiguration while native task is running, no automatic fallback. Verify exact recovery before any device test.
 3. Implement bounded game-loop serial receive with frame and hardware error detection, preserve original interrupt state and establish no data loss/voltage conflict. Native test mode selection and restore must be separately approved and tested; diagnostics not installed here.
 4. Phone-to-console receive/receipt protocol, replay, bounds, transfer integrity and user consent. No automatic exposure of BlueRetro file/firmware/save storage to game. Preserve exact existing settings and controller / Mega Mouse regressions before deployment.
+
+Local regression reproduced twice against Git blob-verified source; no toolchain on local host, so m68000 validation is delegated to CI.
