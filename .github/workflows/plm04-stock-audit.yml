@@ -19,3 +19,12 @@ jobs:
           persist-credentials: false
       - run: python3 plm04/stock-audit/verify_stock.py upstream
       - run: python3 plm04/stock-audit/test_guard.py
+      - uses: actions/checkout@v4
+        with:
+          ref: aff553c810a8341b9947dd0965e103e8244752d2
+          path: candidate
+          persist-credentials: false
+      - run: |
+          test "$(git -C candidate rev-parse HEAD)" = aff553c810a8341b9947dd0965e103e8244752d2
+          echo '492b9bac6a957b20d2fd4251b9ef4baa6604fa0a8bd42b99363401cd4b809eae  candidate/plm04/att-integration/upstream.patch' | sha256sum -c -
+          python3 plm04/stock-audit/verify_stock.py upstream --patch candidate/plm04/att-integration/upstream.patch

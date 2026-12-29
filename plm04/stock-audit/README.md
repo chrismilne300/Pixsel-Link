@@ -51,3 +51,5 @@ Run `python3 plm04/stock-audit/verify_stock.py /path/to/exact-upstream` to verif
 The verifier checks source equivalence only, not binary identity, runtime behavior, timing or electrical safety. Feature-off compilation still requires symbol presence/absence, metadata-aware disassembly comparison, map/partition checks; feature-on still requires real behavior qualification. This audit redistributes only source paths, hashes, findings and original verifier/tests, not upstream source or binaries.
 
 Local patch reviewed SHA-256: 492b9bac6a957b20d2fd4251b9ef4baa6604fa0a8bd42b99363401cd4b809eae.
+
+Rechecked the exact GitHub integration commit [aff553c810a8341b9947dd0965e103e8244752d2](https://github.com/chrismilne300/Pixsel-Link/tree/aff553c810a8341b9947dd0965e103e8244752d2/plm04/att-integration). Retrieved patch hash matches the originally audited patch; rerun passed all 30 upstream blob checks and all 3 additive guarded source checks. CI now checks this pinned candidate and its SHA-256, in addition to the baseline and unit tests.
