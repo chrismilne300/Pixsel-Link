@@ -31,3 +31,6 @@ Actual client JS and firmware C ATT dispatcher in separate processes with a test
 - Firmware CI 52600636270: host job 162765308238 success, three ESP32 build jobs pending at report time; consult run for later completion. Source patch exact commit aff553c810a8341b9947dd0965e103e8244752d2.
 - Independent audit head 362956087e05c0947914b3f9ecb8c3d1b8229df1, CI 52600773247 succeeded against exact firmware patch. 30 upstream blobs, 9 guard tests, 3 stock files / 30 additive lines, no deletions.
 - No actual hardware connected, no install or data write. C test shim arm/READY readout is an artificial trusted interface, not exposed by target hook.
+
+### Target build dependency recovery
+Initial ESP32 build run 52600636270 failed before compilation on missing upstream darthcloud/liblfds7.1.1 repository. Historical successful Lab18K run 50837263523 used gitlink da3494fef10df4681e267d8b2b8cce2c90d5a9fa. Verified exact commit at both swift-nav/liblfds7.1.1 and topecongiro/liblfds7.1.1 via GitHub. Firmware CI retry commit af9456f4ce26e80529330b9b9bc7c60c75104d78 changes workflow/docs only, selects swift-nav mirror and verifies exact gitlink and checkout SHA; original firmware/parser source unchanged. Retry 52601149370 in progress. No target compile or flash claimed pending verified results.
