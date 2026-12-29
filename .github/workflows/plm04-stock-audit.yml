@@ -1,0 +1,21 @@
+name: PLM04 independent stock audit
+on:
+  push:
+    branches: [dev/plm04-stock-audit]
+    paths: [plm04/stock-audit/**, .github/workflows/plm04-stock-audit.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: darthcloud/BlueRetro
+          ref: ddfc31be1fa14a53bfea5b0afd38305c12d5724d
+          path: upstream
+          persist-credentials: false
+      - run: python3 plm04/stock-audit/verify_stock.py upstream
+      - run: python3 plm04/stock-audit/test_guard.py
