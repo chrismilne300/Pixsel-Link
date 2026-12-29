@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pixsel Link • Experimental RAM transfer</title>
+<style>
+body{max-width:700px;margin:auto;padding:24px;color:#edf2f9;background:#20242c;font:16px system-ui,sans-serif}section{margin:16px 0;border:1px solid #526273;padding:16px;border-radius:12px}label{display:block;margin:12px 0}input[type=text]{display:block;width:100%;box-sizing:border-box;padding:8px;margin-top:8px;font:inherit}button{padding:12px;font:inherit;border:0;border-radius:8px;background:#a0dfd6;color:#20242c;font-weight:bold}button:disabled{opacity:.45}small{color:#cbd5e1}pre{white-space:pre-wrap;overflow-wrap:anywhere}progress{width:100%}
+</style></head>
+<body>
+<h1>Pixsel Link</h1><p>Experimental BlueRetro RAM transfer</p>
+<section>
+<p><strong>Do not use this with stock firmware.</strong> The dedicated private endpoint must be installed and locally armed. No firmware is supplied or installed here. Use the original read-only diagnostic for stock firmware.</p>
+<label>Exact Bluetooth name of your own adapter<input id="name" type="text" placeholder="BlueRetro…" autocomplete="off"></label>
+<label><input id="isolated" type="checkbox"> Controllers off; game stopped; no other BlueRetro client connected.</label>
+<label><input id="custom" type="checkbox"> I have confirmed the experimental RAM-only endpoint is installed on my adapter.</label>
+<button id="connect" disabled>Connect to private endpoint</button>
+<button id="disconnect" disabled>Disconnect / stop</button>
+</section>
+<section>
+<label>Select a test file (1–4,096 bytes)<input id="file" type="file" disabled></label>
+<label><input id="approve" type="checkbox" disabled> I explicitly approve transferring the selected test file into temporary RAM on my adapter.</label>
+<button id="send" disabled>Send to RAM</button>
+<progress id="progress" max="1" value="0"></progress>
+<small>READY means staged in adapter RAM only. No console receipt, file write, or durability is implied; disconnect may clear RAM.</small>
+</section>
+<section aria-live="polite"><strong>Status</strong><pre id="report">Not connected.</pre></section>
+<script src="client.js"></script>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const name=$("name"), iso=$("isolated"), custom=$("custom"), connect=$("connect"), disconnect=$("disconnect"), file=$("file"), approve=$("approve"), send=$("send"), report=$("report"), progress=$("progress");
+let connection=null, busy=false, generation=0;
+const validFile=()=>file.files.length===1&&file.files[0].size>=1&&file.files[0].size<=PixselRamClient.LIMIT;
+function controls(){
+ const connected=!!(connection&&connection.device.gatt.connected);
+ const locked=busy||connected;
+ for(const x of [name,iso,custom])x.disabled=locked;
+ connect.disabled=locked||!iso.checked||!custom.checked||!name.value.startsWith("BlueRetro");
+ disconnect.disabled=!connected;
+ file.disabled=!connected||busy;
+ approve.disabled=!connected||busy||!validFile();
+ send.disabled=!connected||busy||!validFile()||!approve.checked;
+}
+function close(){
+ ++generation;
+ const old=connection;connection=null;
+ if(old){try{old.device.gatt.disconnect();}catch(_){}}
+ approve.checked=false;file.value="";busy=false;controls();
+}
+function newid(){
+ const x=new Uint32Array(1);
+ do{crypto.getRandomValues(x);}while(!x[0]);
+ return x[0];
+}
+for(const el of [name,iso,custom,approve])el.addEventListener("input",controls);
+file.addEventListener("change",()=>{approve.checked=false;controls();});
+disconnect.addEventListener("click",()=>{close();report.textContent="Disconnected. RAM persistence is not guaranteed."});
+connect.addEventListener("click",async()=>{
+ if(connect.disabled)return;
+ busy=true;controls();let g=++generation;
+ report.textContent="Choose only your own BlueRetro adapter.";
+ try {
+  const p=await PixselRamClient.discover(navigator.bluetooth,{expectedName:name.value, isolated:iso.checked, customFirmware:custom.checked, timeoutMs:10000});
+  if(g!==generation){p.device.gatt.disconnect();return;}
+  connection=p;
+  p.device.addEventListener("gattserverdisconnected",()=>{
+   if(connection===p){close();report.textContent="Bluetooth disconnected. No persistent or console receipt.";}
+  });
+  report.textContent="Private endpoint found. Local firmware arming is still required; no data has been sent.";
+ }catch(e){if(g===generation){close();report.textContent=String(e.message||e);}}
+ finally{if(g===generation){busy=false;controls();}}
+});
+send.addEventListener("click",async()=>{
+ if(send.disabled)return;
+ const p=connection,g=generation,selected=file.files[0],expected=name.value;
+ busy=true;controls();progress.max=selected.size;progress.value=0;
+ try{
+  const payload=new Uint8Array(await selected.arrayBuffer());
+  if(g!==generation||p!==connection)return;
+  if(payload.length!==selected.size)throw new Error("File size changed");
+  const result=await PixselRamClient.transfer(p.ch,payload,{approved:approve.checked,isolated:iso.checked,customFirmware:custom.checked,
+   expectedName:expected,actualName:p.device.name,event:newid(),timeoutMs:10000,
+   isConnected:()=>g===generation&&p===connection&&p.device.gatt.connected,
+   onProgress:(done,total)=>{if(g===generation){progress.value=done;report.textContent=done+" / "+total+" bytes staged";}}});
+  if(g!==generation)return;
+  report.textContent="RAM READY: "+result.written+" bytes, CRC32 "+result.crc.toString(16).padStart(8,"0")+". No console receipt. Disconnect may discard data.";
+  approve.checked=false;
+ }catch(e){if(g===generation){close();report.textContent="Stopped and disconnected: "+String(e.message||e);}}
+ finally{if(g===generation){busy=false;controls();}}
+});
+window.addEventListener("pagehide",()=>{if(connection){try{connection.device.gatt.disconnect();}catch(_){}}});
+controls();
+</script></body></html>
