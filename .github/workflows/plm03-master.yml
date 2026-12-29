@@ -1,0 +1,16 @@
+name: PLM03 binary file compatibility
+on:
+  push:
+    branches: [dev/master-plm03]
+    paths: ['plm03/**', '.github/workflows/plm03-master.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash plm02/target/run_host.sh
+      - run: python3 plm02/reverse/test_mailbox.py
+      - run: python3 plm03/test_bridge.py
